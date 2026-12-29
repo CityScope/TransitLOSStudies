@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from typing import Optional
 import geopandas as gpd
+import pandas as pd
 from ..config import CityConfig
 from ..city_core import resolve_core_boundary
 from ..params import StudyParams
@@ -315,6 +316,7 @@ def _build_map_page(city_dir: Path, config: CityConfig, params: StudyParams, h3_
             downloads_manifest=downloads_manifest,
             share_source_map=_share_column_sources(stats_grid),
             country=config.country,
+            empty_cells=pd.read_parquet(empty) if (empty := city_dir / "results" / "empty_cells.parquet").is_file() else None,
         )
 
 

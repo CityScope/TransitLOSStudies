@@ -387,13 +387,13 @@ def _restore(web: Path, kept: tuple) -> None:
 
 def _copy_scripts(city: str) -> None:
     """Fill ``<city>/js`` with the current browser code."""
-    from transitlos.web.export import FRONTEND
+    from transitlos.web.export import FRONTEND, copy_script
 
     js = HERE / city / "js"
     shutil.rmtree(js, ignore_errors=True)   # drop files of earlier layouts
     js.mkdir(exist_ok=True)
     for f in ("modesplit.js", "score.js", "editor.js", "edit.js", "scenarios.js", "share.js", "busy.js", "corlive.js", "corfix.js", "opfill.js", "potcells.js", "potflags.js", "mapcards.js", "live.js", "compare.js", "customplace.js", "i18n.js", "mobile.js", "panel.js", "statsui.js"):
-        shutil.copy2(FRONTEND / f, js / f)
+        copy_script(f, js)
     for f in MAP_OVERRIDES:   # override baked functions, no new bake needed
         shutil.copy2(Path(transitlos.__file__).parent / "map" / "js" / f, js / f)
     for f in ("score_donut.js", "dotcard.js", "share_response.js", "share_curves.js", "score_colorby.js", "score_tab.js", "score_edit_ui.js", "score_edit.js", "score_scenarios.js", "score_3d.js", "score_rank.js", "score_costs.js", "score_config.js", "score_money.js", "score_scn_cfg.js", "score_stops.js", "score_persist.js", "first_bar.js"):

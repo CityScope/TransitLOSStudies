@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import functools
 import os
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from pathlib import Path
 os.environ.setdefault("PTLOS_ANALYSIS_DATE", "2026-10-28")
 os.environ.setdefault("PTLOS_DEDUPE_TOL_M", "30")   # the national feeds export one line twice with stops a few metres apart
 
+from competition import routes_with_competitors  # noqa: E402
 from transitlos.country.spec import CountrySpec  # noqa: E402
 
 HERE = Path(__file__).resolve().parents[1]
@@ -32,4 +34,5 @@ SPAIN = CountrySpec(
          "Región de Murcia": "MUR"},
     names_file=CACHE / "spain_names" / "municipality_names.parquet", metro_cache=CACHE / "pycensus", official_metro=True,
     buildings_cache=CACHE, water_files=[CACHE / "derived" / "landuse_spain" / f"{n}_osm.parquet" for n in ("spain", "canary_islands", "ceuta", "melilla")],      # code/landuse.py
+    may_compete=functools.partial(routes_with_competitors, HERE / "additional_data" / "province_geometry.geoparquet"),
 )

@@ -124,6 +124,31 @@ def mode_shares(city: str, ckpt: Path, ids: np.ndarray, pop: np.ndarray, cell_re
     return len(u)
 
 
+def empty_cells(city: str, table: Path, ids: np.ndarray, los: dict) -> int:
+    """Writes ``results/empty_cells.parquet``: the cells to show (``area_run``) inside the area that the finest table lacks, 0 where no station is within reach.
+
+    Args:
+        city: City folder name.
+        table: The finest table of the map.
+        ids: Cell ids of the pack.
+        los: ``{preset: score per cell}``, 0-100.
+
+    Returns:
+        Their number.
+    """
+    import geopandas as gpd
+    from geohierarchy.h3_vector import cell_ids, parents
+    from transitlos.access.land_cells import polygon_cells
+
+    res = int((int(ids[0]) >> 52) & 15)
+    shown = np.unique(parents(pd.read_parquet(HERE / city / "scoring" / "shown_cells.parquet")["cell"].to_numpy(np.uint64), res))
+    area = polygon_cells(gpd.read_file(HERE / city / "aoi.gpkg").to_crs(4326).geometry.to_numpy(), res)
+    cells = np.setdiff1d(np.intersect1d(shown, area), cell_ids(pd.read_parquet(table, columns=["h3_cell"])["h3_cell"].astype(str)))
+    out = {"cell": cells, **{COLUMNS[k]: pd.Series(v, index=np.asarray(ids, np.uint64)).reindex(cells).fillna(0.0).to_numpy(np.float32) for k, v in los.items()}}
+    pd.DataFrame(out).to_parquet(HERE / city / "results" / "empty_cells.parquet")
+    return len(cells)
+
+
 def run(city: str, write: bool = False) -> dict:
     """Score one city and, with ``write``, patch its tables; returns a summary."""
     from transitlos.web import bake
@@ -139,6 +164,7 @@ def run(city: str, write: bool = False) -> dict:
                 info.setdefault("written", {})[col] = bake.patch_tables({r: str(ckpt / f"h3_res{r}.parquet") for r in res if r <= cell_res}, bake.aggregate(ids, los[name], pop, res, cell_res), column=col)
         info["census"] = census_scores(ckpt, ids, pop, los)
         info["shares"] = mode_shares(city, ckpt, ids, pop, cell_res)
+        info["empty"] = empty_cells(city, ckpt / f"h3_res{cell_res}.parquet", ids, los)
         import bake_stats
         info["stats"] = bake_stats.run(city, ids, pop, los, COLUMNS)
         (HERE / city / "scoring" / "baked.json").write_text(json.dumps({"presets": {k: COLUMNS[k] for k in los}, "preset": json.loads(PRESET.read_text())[0]["name"], "mean_score": info["mean_score"]["Fit"], "mean_score_by_preset": info["mean_score"]}))

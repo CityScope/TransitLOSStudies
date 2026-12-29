@@ -1,4 +1,12 @@
-# Transit level of service maps
+---
+title: TransitLOSStudies
+headline: "Transit level of service maps"
+lead: "Cities of the City Science Network, Spain and US counties."
+start: studies/
+examples: https://cityscope.github.io/transitLOS/examples/transit_level_of_service_map/
+art: "Level of service in the 11 cities of the City Science Network"
+api: https://cityscope.github.io/transitLOS/api/
+---
 
 | Study | Coverage |
 |---|---|

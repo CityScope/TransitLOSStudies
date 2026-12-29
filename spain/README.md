@@ -12,6 +12,8 @@ One run per province (52, each with a 25 km margin cut at the border), then one 
 
 Settings: `code/country_spec.py`. Feeds: only the Spanish National Access Point, with an API key. Five feeds use an older file because the newest lost services: [list and method](../docs/spain_feeds.md).
 
+Two feeds with the same route are one service, except where Spanish law allows competitors: coaches that leave Spain and high-speed trains (`code/competition.py`).
+
 ## `additional_data/` (required, not in the repository)
 
 Made or checked by hand. No script can download it, and without it the study does not run.

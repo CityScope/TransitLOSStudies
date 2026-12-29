@@ -55,7 +55,7 @@ def run(city: str) -> dict:
     """Score the land of one city."""
     from code.study_cache import resolve_cache_dir
 
-    return area_run.run(HERE / city, limit=area_run.land(HERE / city, [water(city)], resolve_cache_dir()))
+    return area_run.run(HERE / city, limit=lambda stations: area_run.land(HERE / city, stations, [water(city)], resolve_cache_dir()))
 
 
 if __name__ == "__main__":
