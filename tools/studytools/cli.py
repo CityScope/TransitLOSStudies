@@ -1,20 +1,7 @@
-"""Shared CLI flag parsing for every city's `run.py`.
+"""Command-line flags shared by the `run.py` of every city, for full and partial runs of `studytools.pipeline`.
 
-Every city's `run.py` used to be a thin, near-identical wrapper around
-`studytools.pipeline.run_city_study`, with a few one-off scripts
-(`rebuild_map_only.py`, `rebuild_development_only.py`, `export_gpkg.py`)
-living alongside it for "just rebuild the map"/"just refresh census"-style
-fast paths. Those scripts' functionality now lives in `studytools.pipeline` as
-proper reusable functions (`rebuild_map_only`, `refresh_census_only`,
-`rebuild_development_tiles_only`, `export_results_gpkg`); this module gives
-every `run.py` one shared, consistent set of flags to reach them, instead of
-each city re-implementing its own `sys.argv` parsing.
-
-Usage (see any `run.py`, e.g. `boston/run.py`):
-
-    from studytools.cli import parse_run_flags
     flags = parse_run_flags()
-    if flags.dispatch(city_dir=CITY_DIR, config=CITY_CONFIGS["boston"], params=GLOBAL_PARAMS, ...):
+    if flags.dispatch(city_dir=..., config=..., params=..., ...):
         raise SystemExit(0)
     run_city_study(..., reuse_cached_los=flags.reuse_cached_los, tile_workers=flags.tile_workers or 4)
 """
@@ -22,6 +9,7 @@ Usage (see any `run.py`, e.g. `boston/run.py`):
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +17,7 @@ from typing import Optional
 
 
 def _build_parser() -> argparse.ArgumentParser:
+    """The parser of the shared flags."""
     parser = argparse.ArgumentParser(add_help=True)
     parser.add_argument(
         "--cache-dir", default=None,
@@ -86,12 +75,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--tile-workers", type=int, default=None, help="Override this run's tile-build worker cap.")
     parser.add_argument("--use-pmtiles", action="store_true", help="With --map-only: build/serve PMTiles instead of XYZ tiles.")
+    parser.add_argument("--no-resolution", dest="no_resolution", action="store_true",
+                        help="Skip the resolution label (high / medium / low / coarse of the native polygon) that the census join writes per cell and source; it needs the 1 km degree-of-urbanisation grid.")
     parser.add_argument("--renderer", choices=["maplibre", "folium"], default=None, help="Override this run's map renderer.")
     return parser
 
 
 @dataclass
 class RunFlags:
+    """Flags of one study run (which parts to rebuild or skip)."""
     map_only: bool = False
     rebuild_tiles: bool = False
     style_only: bool = False
@@ -106,23 +98,32 @@ class RunFlags:
 
     @property
     def reuse_cached_los(self) -> bool:
+        """Whether cached level-of-service results are reused."""
         return not self.no_reuse_cached_los
 
     def dispatch(
         self,
         city_dir: Path,
-        config,
-        params,
+        config: object,
+        params: object,
         census_root: Optional[Path] = None,
         default_tile_workers: int = 4,
         enable_place_comparison: Optional[bool] = None,
         default_use_pmtiles: bool = True,
     ) -> bool:
-        """Handle any fast-path flag that doesn't need the full pipeline.
+        """Run the partial-run flag, if any.
 
-        Returns True if one of the fast-path flags was handled (caller
-        should exit without calling `run_city_study`), False if the caller
-        should proceed with the normal full pipeline.
+        Args:
+            city_dir: Folder of the city.
+            config: The `CityConfig`.
+            params: Pipeline parameters.
+            census_root: Census cache folder.
+            default_tile_workers: Workers when `--tile-workers` is not given.
+            enable_place_comparison: Override of the place comparison.
+            default_use_pmtiles: PMTiles when no renderer flag is given.
+
+        Returns:
+            True if a partial run was done, so `run_city_study` must not be called.
         """
         from .params import apply_memory_dial
         params = apply_memory_dial(params)
@@ -164,16 +165,9 @@ class RunFlags:
 
 
 def parse_run_flags(argv: Optional[list[str]] = None) -> RunFlags:
-    """Parse this process's CLI flags (default: `sys.argv[1:]`) into a `RunFlags`.
-
-    Uses `parse_known_args` (ignores unrecognized flags) rather than
-    `parse_args`, since a couple of per-city `run.py` files still check
-    `sys.argv` directly for their own one-off flags (e.g. `boston_city/run.py`'s
-    `--reuse-cached-los`, which has opposite-default semantics from this
-    module's own `--no-reuse-cached-los` and so is deliberately not folded
-    in here) -- those must keep working unaffected by this shared parser.
-    """
+    """Parse the flags (default `sys.argv[1:]`); unknown flags are ignored, some `run.py` read their own."""
     args, _unknown = _build_parser().parse_known_args(argv if argv is not None else sys.argv[1:])
+    os.environ["STUDY_RESOLUTION"] = "0" if args.no_resolution else "1"   # read by pipeline.census_join
     return RunFlags(
         map_only=args.map_only,
         rebuild_tiles=args.rebuild_tiles,

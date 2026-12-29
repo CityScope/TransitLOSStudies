@@ -1,82 +1,52 @@
-# --- Python housekeeping ---
+# Tracked: code, docs, small settings and the two final fits. The rest is downloaded, hand-made (additional_data) or output.
+
+# ----- Python -----
 __pycache__/
 *.pyc
-*.pyo
-.venv/
+.venv*/
 *.egg-info/
 .pytest_cache/
+.ruff_cache/
 dist/
-build/
+/build/
+/site/
 
-# --- city_science_network: the study. Keep code, ignore data/results. ---
-/city_science_network/data/
-/city_science_network/figures/
-/city_science_network/logs/
-/city_science_network/*.log
-/city_science_network/fake_cache_dir/
-/city_science_network/combined_map.html
-/city_science_network/watchdog.sh
-/city_science_network/watchdog.log
-/city_science_network/docs/
+# ----- Downloads, hand-made data and results -----
+/cache/
+/*/additional_data/
+/*/data/
+/*/results/
+/*/states/
+/*/provinces/
+/*/map_out/
+/*/ranking/
+/peaks.json
+logs/
+logs_memsched/
+.cache/
+*_cache/
 
-# Older/parallel study directories nested under city_science_network/ --
-# raw downloaded data and earlier one-off studies, not source.
-/city_science_network/boston_city/
-/city_science_network/boston_city_evolution/
-/city_science_network/census/
-/city_science_network/china/*
-/city_science_network/streets/
-/city_science_network/taiwan/
-/city_science_network/worldpop/
+# city folders are all output; the code is in code/, scoring/ and tests/
+/city_science_network/*/*
+!/city_science_network/code/*
+!/city_science_network/scoring/*
+!/city_science_network/tests/*
+/city_science_network/scoring/custom_columns.json
+/city_science_network/scoring/presets/
 
-# Defensive: a stray root-level copy of these (not nested under
-# city_science_network/) can appear if a script is ever run with the wrong
-# cwd/root -- real 2026-09-03 incident, cleaned up once, never trackable.
-/census/
-/streets/
-/worldpop/
+# results: only the fits
+/city_science_network/scoring/results/*
+!/city_science_network/scoring/results/cities_fit.json
+/spain/fit/results/*
+!/spain/fit/results/national.json
 
-# Per-city directories: ignore everything except run.py (blanket-ignore
-# each city dir's contents, then whitelist run.py; this covers whatever
-# mix of raw data/results/backups accumulates there, not just the specific
-# subfolder names we've seen so far).
-/city_science_network/andorra/*
-!/city_science_network/andorra/run.py
-/city_science_network/beerseba/*
-!/city_science_network/beerseba/run.py
-/city_science_network/boston/*
-!/city_science_network/boston/run.py
-/city_science_network/concepcion/*
-!/city_science_network/concepcion/run.py
-/city_science_network/gipuzkoa/*
-!/city_science_network/gipuzkoa/run.py
-/city_science_network/guadalajara/*
-!/city_science_network/guadalajara/run.py
-/city_science_network/hamburg/*
-!/city_science_network/hamburg/run.py
-/city_science_network/san_francisco/*
-!/city_science_network/san_francisco/run.py
-/city_science_network/shanghai/*
-!/city_science_network/shanghai/run.py
-/city_science_network/taipei/*
-!/city_science_network/taipei/run.py
-/city_science_network/toronto/*
-!/city_science_network/toronto/run.py
+# written by the map builds
+/city_science_network/*.json
+map.html
+combined_map.html
+*.build
 
-# --- usa_study: nationwide study. Keep code/main.py/prompt, ignore data. ---
-# `data/` holds per-state downloaded GTFS + every generated geoparquet
-# (hundreds of MB per state, fully regenerable by re-running main.py);
-# `osm_files/` holds downloaded Geofabrik .osm.pbf extracts (per state,
-# ~100-300MB each) -- same rationale, and re-downloading is cheap/cached
-# by `county_pipeline.get_state_pbf` on the target machine anyway.
-/usa_study/data/
-/usa_study/osm_files/
-
-# ===== Processing results are never tracked (only code) =====
-# Anything a run produces -- data, tiles, maps, caches, logs, downloaded feeds / OSM extracts, audit tables -- stays local
-# and is regenerable by re-running the code. Test fixtures under tests/ are code assets and stay trackable.
-
-# Result / raw-data / cache file types (anywhere in the repo)
+# ----- Data file types, anywhere -----
 *.parquet
 *.geoparquet
 *.gpkg
@@ -89,7 +59,6 @@ build/
 *.pmtiles
 *.mbtiles
 *.pbf
-*.osm.pbf
 *.tif
 *.tiff
 *.npy
@@ -99,274 +68,25 @@ build/
 *.feather
 *.h5
 *.hdf5
+*.pt
 *.zip
+*.gz
 *.log
-nohup.out
 *.tmp
 *.part
-.cache/
-*_cache/
-_network_cache*/
-pycensus_cache/
+*.png
+*.jpg
 
-# Generated maps and audit/summary tables
-map.html
-combined_map.html
-*_map.html
-feed_report.json
-feed_exceptions.csv
-feed_audit.csv
-feed_size_audit.csv
-feeds_dropped_by_analysis_date.csv
-score_audit.csv
-ptlos_by_state.csv
-stops_signature.txt
-h3_scheme_v*.txt
-
-# Secrets / local configuration
+# ----- Never public: keys, notes about this machine, hosting -----
 api_keys.json
-*.env
 .env
-
-# Study run folders. Studies keep code, prompts and orchestration scripts (*.py, *.sh, README, prompt.txt) only.
-/usa_study/data/
-/usa_study/osm_files/
-/usa_study/logs/
-/usa_study/logs_prev/
-/usa_study/*.log
-/city_science_network/**/tiles/
-/city_science_network/**/results/
-/city_science_network/**/map_tiles/
-/city_science_network/**/stats_data.json
-/**/tiles/
-/**/output/
-/**/outputs/
-
-# Test fixtures are code assets: keep them trackable even though they match the types above.
-!tests/**
-
-# usa_study: only the study runner and the pipeline code are tracked -- main.py (`python main.py ALL` runs the complete
-# study), code/*.py, build_usa_map.py (imported by main.py), README.md and prompt.txt. One-off helpers written while building
-# or correcting the study (state-by-state re-runs, chained run scripts, migrations, audits, feed downloaders) stay local.
-/usa_study/*.sh
-!/usa_study/run.sh
-/usa_study/audit_feeds.py
-/usa_study/audit_scores.py
-/usa_study/backfill_stop_signatures.py
-/usa_study/fetch_missing_feeds.py
-/usa_study/_local*/
-/usa_study/tmp_*.py
-
-# --- GTFS builders / research inputs needed to regenerate hand-built feeds (see code/gtfs_fetch.py) ---
-!/city_science_network/china/CPTOND-2025/
-/city_science_network/china/CPTOND-2025/*
-!/city_science_network/china/CPTOND-2025/code/
-!/city_science_network/china/sources/
-!/city_science_network/andorra/sources/
-!/city_science_network/andorra/sources/*.py
-!/city_science_network/andorra/sources/*.md
-!/city_science_network/shanghai/gtfs/
-/city_science_network/shanghai/gtfs/*
-!/city_science_network/shanghai/gtfs/sources/
-/city_science_network/shanghai/gtfs/sources/*
-!/city_science_network/shanghai/gtfs/sources/GTFS_CONSTRUCTION.md
-!/city_science_network/shanghai/gtfs/sources/zhwiki_shanghai_numbered_routes_parsed.csv
-!/city_science_network/shanghai/gtfs/sources/osm_overpass_maglev.json
-!/city_science_network/shanghai/gtfs/sources/outer_ring_s20_polygon.geojson
-/city_science_network/china/CPTOND-2025/code/.Rhistory
-!/city_science_network/concepcion/gtfs_archive/
-!/city_science_network/concepcion/gtfs_archive/*.zip
-
-# Per-city GTFS build notes stay local
-GTFS_BUILD.md
-
-# City AOIs (small, partly hand-built, not regenerable) are tracked.
-!/city_science_network/*/aoi.gpkg
-!/city_science_network/beerseba/aoi_city.gpkg
-!/city_science_network/boston/aoi_city_only.gpkg
-
-# --- spain_study: ignore downloaded/processed data ---
-/spain_study/data/
-
-# ASSUMED supplementary GTFS feeds (lines no official feed contains; see city_science_network/assumed_feeds/): the feeds and their ASSUMED.md
-# documentation are tracked, every other feed of the city stays ignored.
-!/city_science_network/andorra/gtfs/
-/city_science_network/andorra/gtfs/*
-!/city_science_network/andorra/gtfs/assumed_*/
-!/city_science_network/beerseba/gtfs/
-/city_science_network/beerseba/gtfs/*
-!/city_science_network/beerseba/gtfs/assumed_*/
-!/city_science_network/boston/gtfs/
-/city_science_network/boston/gtfs/*
-!/city_science_network/boston/gtfs/assumed_*/
-!/city_science_network/concepcion/gtfs/
-/city_science_network/concepcion/gtfs/*
-!/city_science_network/concepcion/gtfs/assumed_*/
-!/city_science_network/gipuzkoa/gtfs/
-/city_science_network/gipuzkoa/gtfs/*
-!/city_science_network/gipuzkoa/gtfs/assumed_*/
-!/city_science_network/guadalajara/gtfs/
-/city_science_network/guadalajara/gtfs/*
-!/city_science_network/guadalajara/gtfs/assumed_*/
-!/city_science_network/hamburg/gtfs/
-/city_science_network/hamburg/gtfs/*
-!/city_science_network/hamburg/gtfs/assumed_*/
-!/city_science_network/san_francisco/gtfs/
-/city_science_network/san_francisco/gtfs/*
-!/city_science_network/san_francisco/gtfs/assumed_*/
-!/city_science_network/shanghai/gtfs/
-/city_science_network/shanghai/gtfs/*
-!/city_science_network/shanghai/gtfs/assumed_*/
-!/city_science_network/taipei/gtfs/
-/city_science_network/taipei/gtfs/*
-!/city_science_network/taipei/gtfs/assumed_*/
-!/city_science_network/toronto/gtfs/
-/city_science_network/toronto/gtfs/*
-!/city_science_network/toronto/gtfs/assumed_*/
-
-# Inputs `<city>/run.py` needs and that are not downloaded by it: the four analysis areas + the processing area (scripts_four_areas.py), the archived
-# feed of Concepcion, the Andorra / Shanghai feed-builder sources. Never ignored (they come after the global *.gpkg / *.geojson rules on purpose).
-!/city_science_network/andorra/aoi.gpkg
-!/city_science_network/andorra/core.gpkg
-!/city_science_network/andorra/metro_official.gpkg
-!/city_science_network/andorra/municipality.gpkg
-!/city_science_network/andorra/un_metro.gpkg
-!/city_science_network/beerseba/aoi.gpkg
-!/city_science_network/beerseba/core.gpkg
-!/city_science_network/beerseba/metro_official.gpkg
-!/city_science_network/beerseba/municipality.gpkg
-!/city_science_network/beerseba/un_metro.gpkg
-!/city_science_network/boston/aoi.gpkg
-!/city_science_network/boston/core.gpkg
-!/city_science_network/boston/metro_official.gpkg
-!/city_science_network/boston/municipality.gpkg
-!/city_science_network/boston/un_metro.gpkg
-!/city_science_network/concepcion/aoi.gpkg
-!/city_science_network/concepcion/core.gpkg
-!/city_science_network/concepcion/metro_official.gpkg
-!/city_science_network/concepcion/municipality.gpkg
-!/city_science_network/concepcion/un_metro.gpkg
-!/city_science_network/gipuzkoa/aoi.gpkg
-!/city_science_network/gipuzkoa/core.gpkg
-!/city_science_network/gipuzkoa/metro_official.gpkg
-!/city_science_network/gipuzkoa/municipality.gpkg
-!/city_science_network/gipuzkoa/un_metro.gpkg
-!/city_science_network/guadalajara/aoi.gpkg
-!/city_science_network/guadalajara/core.gpkg
-!/city_science_network/guadalajara/metro_official.gpkg
-!/city_science_network/guadalajara/municipality.gpkg
-!/city_science_network/guadalajara/un_metro.gpkg
-!/city_science_network/hamburg/aoi.gpkg
-!/city_science_network/hamburg/core.gpkg
-!/city_science_network/hamburg/metro_official.gpkg
-!/city_science_network/hamburg/municipality.gpkg
-!/city_science_network/hamburg/un_metro.gpkg
-!/city_science_network/san_francisco/aoi.gpkg
-!/city_science_network/san_francisco/core.gpkg
-!/city_science_network/san_francisco/metro_official.gpkg
-!/city_science_network/san_francisco/municipality.gpkg
-!/city_science_network/san_francisco/un_metro.gpkg
-!/city_science_network/shanghai/aoi.gpkg
-!/city_science_network/shanghai/core.gpkg
-!/city_science_network/shanghai/metro_official.gpkg
-!/city_science_network/shanghai/municipality.gpkg
-!/city_science_network/shanghai/un_metro.gpkg
-!/city_science_network/taipei/aoi.gpkg
-!/city_science_network/taipei/core.gpkg
-!/city_science_network/taipei/metro_official.gpkg
-!/city_science_network/taipei/municipality.gpkg
-!/city_science_network/taipei/un_metro.gpkg
-!/city_science_network/toronto/aoi.gpkg
-!/city_science_network/toronto/core.gpkg
-!/city_science_network/toronto/metro_official.gpkg
-!/city_science_network/toronto/municipality.gpkg
-!/city_science_network/toronto/un_metro.gpkg
-!/city_science_network/concepcion/gtfs_archive/
-!/city_science_network/concepcion/gtfs_archive/*.zip
-!/city_science_network/shanghai/gtfs/sources/
-!/city_science_network/shanghai/gtfs/sources/**
-!/city_science_network/andorra/sources/
-!/city_science_network/andorra/sources/**
-!/city_science_network/assumed_feeds/
-!/city_science_network/assumed_feeds/**
-
-# Archived feeds that cannot be downloaded (archive_feeds.py): zips / parts below 50 MB, tracked.
-!/city_science_network/andorra/gtfs_archive/
-!/city_science_network/andorra/gtfs_archive/*
-!/city_science_network/beerseba/gtfs_archive/
-!/city_science_network/beerseba/gtfs_archive/*
-!/city_science_network/boston/gtfs_archive/
-!/city_science_network/boston/gtfs_archive/*
-!/city_science_network/concepcion/gtfs_archive/
-!/city_science_network/concepcion/gtfs_archive/*
-!/city_science_network/gipuzkoa/gtfs_archive/
-!/city_science_network/gipuzkoa/gtfs_archive/*
-!/city_science_network/guadalajara/gtfs_archive/
-!/city_science_network/guadalajara/gtfs_archive/*
-!/city_science_network/hamburg/gtfs_archive/
-!/city_science_network/hamburg/gtfs_archive/*
-!/city_science_network/san_francisco/gtfs_archive/
-!/city_science_network/san_francisco/gtfs_archive/*
-!/city_science_network/shanghai/gtfs_archive/
-!/city_science_network/shanghai/gtfs_archive/*
-!/city_science_network/taipei/gtfs_archive/
-!/city_science_network/taipei/gtfs_archive/*
-!/city_science_network/toronto/gtfs_archive/
-!/city_science_network/toronto/gtfs_archive/*
-
-# shared study cache (raw downloads, GBA tiles, LODES, WorldPop ...) and generated web builds: never tracked
-/cache/
-/usa_flex/web_buf/
-/usa_flex/web/
-# usa_flex run outputs: per-county results, network caches, fit data and fitted runs, generated report; world quantiles of the city maps;
-# memsched's job history; audit tables (all regenerable)
-/usa_flex/data/
-/usa_flex/data_buf/
-/usa_flex/fit/data/
-/usa_flex/fit/data_buf/
-/usa_flex/analysis/report/
-/city_science_network/world_quantiles*.json
-/city_science_network/combined_map.html.build
-/city_science_network/gtfs_date_audit.csv
-/peaks.json
-*.pt
-
-# compiled Python, also inside the whitelisted folders above
-**/__pycache__/
-*.pyc
-
-# run logs and screenshots of every study's run.sh (and the score study); the memory scheduler's job history of usa_flex
-**/logs/
-/usa_flex/peaks*.json
-# the warm start of the score study (a 15 KB fitted model): an input of usa_flex/fit/score_study, kept
-!/usa_flex/fit/init/
-!/usa_flex/fit/init/*.pt
-
-# example_metro_area: each run's area folder (downloads and results) stays local
-/example_metro_area/areas/
-
-# ===== Local only: never in the public repository =====
-# API keys and credentials
-api_keys.json
 *.env
-.env
 *.key
 *.pem
-# notes about this machine and its processes (hosting, uploads, runs, local paths): keep them as *.local.md or under local/
 *.local.md
 /local/
-# hosting / upload scripts (the maps' hosting lives outside the repositories)
 /hosting/
-**/deploy_*.py
-**/dep_*.py
-# coding-agent session files
+deploy_*.py
 .claude/
 CLAUDE.local.md
-
-# the score study's write-up (report generators: findings and the reasoning behind the scoring) -- kept locally for now
-/usa_flex/analysis/report.py
-/usa_flex/analysis/report_gen23.py
-/usa_flex/analysis/report_gen4.py
-
-# mkdocs build output (published by .github/workflows/docs.yml)
-/site/
+COMMIT_COMMANDS.txt

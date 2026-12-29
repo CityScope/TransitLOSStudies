@@ -1,30 +1,18 @@
-"""One shared cache folder for every study: ``TransitLOSStudies/cache``.
+"""One cache folder for every study, ``TransitLOSStudies/cache``, set by the study with :func:`apply_env`.
 
-Layout (one sub-folder per namespace)::
-
-    cache/pycensus/      pycensus parquet cache + raw downloads (cache_dir; data_dir = pycensus/<country>)
-    cache/worldpop/      WorldPop rasters (+ clipped/masked derivatives)
-    cache/osm/           Geofabrik .osm.pbf extracts
-    cache/gtfs/          downloaded GTFS feeds / feed indexes
-    cache/geocoding/     reverse-geocoding answers
-    cache/transitlos/, cache/pygtfshandler/   library-private caches
-
-Override: ``--cache-dir`` or env ``STUDY_CACHE_DIR`` (aliases below are then skipped).
-
-TEMPORARY aliases (only for the default folder, created if missing, nothing moved) so running jobs and old
-runs keep working:
-    cache/pycensus            -> city_science_network/census
-    cache/pycensus_usa        -> usa_study/data/pycensus_cache
-    cache/pycensus_spain      -> spain_study/data/pycensus_cache
-    cache/pycensus_spain_raw  -> spain_study/data/spain
-    cache/worldpop            -> city_science_network/worldpop
-    cache/osm/<file>.osm.pbf  -> per-file links to spain_study/osm_files, usa_study/osm_files, city_science_network/streets
+Sub-folders: pycensus/<country>/, worldpop/, osm/, gba/, cadaster/, gtfs/, transitlos/, pygtfshandler/.
+Override with ``--cache-dir`` or ``STUDY_CACHE_DIR``. Files opened while a study runs are recorded in
+``cache/.usage/<study>.json``.
 """
 
 from __future__ import annotations
 
 import argparse
+import atexit
+import datetime
+import json
 import os
+import shutil
 import sys
 from pathlib import Path
 from typing import Optional
@@ -32,26 +20,13 @@ from typing import Optional
 ROOT = Path(__file__).resolve().parents[2]   # TransitLOSStudies/
 DEFAULT_CACHE_DIR = ROOT / "cache"
 ENV_VAR = "STUDY_CACHE_DIR"
-
-_DIR_ALIASES = {
-    "pycensus": ROOT / "city_science_network" / "census",
-    "pycensus_usa": ROOT / "usa_study" / "data" / "pycensus_cache",
-    "pycensus_spain": ROOT / "spain_study" / "data" / "pycensus_cache",
-    "pycensus_spain_raw": ROOT / "spain_study" / "data" / "spain",
-    "worldpop": ROOT / "city_science_network" / "worldpop",
-}
-_OSM_SOURCES = (ROOT / "city_science_network" / "streets", ROOT / "usa_study" / "osm_files", ROOT / "spain_study" / "osm_files")
-
-
-def _link(link: Path, target: Path) -> None:
-    if target.is_dir() and not (link.exists() or link.is_symlink()):
-        try:
-            link.symlink_to(target, target_is_directory=target.is_dir())
-        except (FileExistsError, OSError):
-            pass
+STUDIES = {"city": "city_science_network", "spain": "spain", "usa": "us_counties"}
+USAGE_DIR = ".usage"
+ITEM_DEPTH = 2   # a dataset is the first two path components in the cache
 
 
 def resolve_cache_dir(explicit: Optional[str] = None) -> Path:
+    """Cache folder of the study: ``explicit``, else ``--cache-dir``, else the environment variable or the default."""
     if not explicit:  # --cache-dir on the command line (resolved at import, before the study's argparse runs)
         pre = argparse.ArgumentParser(add_help=False)
         pre.add_argument("--cache-dir", default=None)
@@ -59,52 +34,108 @@ def resolve_cache_dir(explicit: Optional[str] = None) -> Path:
     chosen = explicit or os.environ.get(ENV_VAR) or os.environ.get("CITY_STUDY_CACHE_DIR")
     path = Path(chosen).expanduser().resolve() if chosen else DEFAULT_CACHE_DIR
     path.mkdir(parents=True, exist_ok=True)
-    if path == DEFAULT_CACHE_DIR:
-        for name, target in _DIR_ALIASES.items():
-            _link(path / name, target)
-        osm = path / "osm"
-        if not osm.is_symlink():
-            osm.mkdir(exist_ok=True)
-            for src in _OSM_SOURCES:
-                if src.is_dir():
-                    for f in src.glob("*.osm.pbf"):
-                        _link_file(osm / f.name, f)
     return path
 
 
-def _link_file(link: Path, target: Path) -> None:
-    if not (link.exists() or link.is_symlink()):
-        try:
-            link.symlink_to(target)
-        except OSError:
-            pass
-
-
-def pycensus_dir(cache: Path, study: str) -> Path:
-    """pycensus ``cache_dir`` for ``study`` ('city' | 'usa' | 'spain'); study-specific alias only while it still exists."""
-    alias = cache / f"pycensus_{study}"
-    return alias if alias.exists() else cache / "pycensus"
-
-
-def spain_raw_dir(cache: Path) -> Path:
-    alias = cache / "pycensus_spain_raw"
-    return alias if alias.exists() else cache / "pycensus" / "spain"
+def pycensus_dir(cache: Path, study: Optional[str] = None) -> Path:
+    """pycensus ``cache_dir`` inside ``cache`` (one for all the studies; ``study`` is accepted so a study's call does not change)."""
+    return cache / "pycensus"
 
 
 def worldpop_dir(cache: Path) -> Path:
+    """Folder of the WorldPop rasters inside ``cache``."""
     return cache / "worldpop"
 
 
 def osm_dir(cache: Path) -> Path:
+    """Folder of the OSM extracts inside ``cache``."""
     return cache / "osm"
 
 
+_recorded: set = set()
+_hook_installed = False
+
+
+def _install_usage_recorder(cache: Path, study: str) -> None:
+    """Record, in ``cache/.usage/<study>.json``, the datasets of the cache this process opens (written when the process ends)."""
+    global _hook_installed
+    if _hook_installed:
+        return
+    _hook_installed = True
+    prefix = str(cache) + os.sep
+
+    def hook(event: str, args: tuple) -> None:
+        """Record the cache datasets that are opened."""
+        if event != "open" or not args or not isinstance(args[0], (str, os.PathLike)):
+            return
+        p = str(args[0])
+        if p.startswith(prefix):
+            parts = p[len(prefix):].split(os.sep)
+            if parts[0] != USAGE_DIR:
+                _recorded.add(os.sep.join(parts[:ITEM_DEPTH]))
+
+    sys.addaudithook(hook)
+
+    def write() -> None:
+        """Save the recorded datasets at exit."""
+        from geohierarchy.cache import used_namespaces   # rasters and parquet are read below the Python level
+
+        _recorded.update("/".join(n.split("/")[:ITEM_DEPTH]) for n in used_namespaces())
+        if not _recorded:
+            return
+        f = cache / USAGE_DIR / f"{study}.json"
+        try:
+            old = json.loads(f.read_text()) if f.is_file() else {}
+            today = datetime.date.today().isoformat()
+            old.update({k: today for k in _recorded})
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(old, indent=0, sort_keys=True))
+        except OSError:
+            pass
+
+    atexit.register(write)
+
+
+def link_file(src: Path, dst: Path) -> None:
+    """Hard-link ``src`` to ``dst`` (copied when they are on different disks); a ``dst`` that differs is replaced."""
+    if dst.exists():
+        a, b = dst.stat(), src.stat()
+        if (a.st_size, a.st_mtime) == (b.st_size, b.st_mtime):
+            return
+        dst.unlink()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
+def link_tree(src: Path, dst: Path) -> None:
+    """:func:`link_file` for every file of a folder."""
+    for f in (p for p in Path(src).rglob("*") if p.is_file()):
+        link_file(f, Path(dst) / f.relative_to(src))
+
+
+def link_additional_data(study_folder: Path, cache: Path) -> None:
+    """Link ``<study>/additional_data/`` to where it is read: ``cache/<path>`` into the cache, ``<area>/*.gpkg`` into ``<study>/<area>/``."""
+    data = Path(study_folder) / "additional_data"
+    link_tree(data / "cache", Path(cache))
+    for f in data.glob("*/*.gpkg"):
+        link_file(f, Path(study_folder) / f.parent.name / f.name)
+
+
 def apply_env(cache: Path, study: str) -> None:
-    """Export the libraries' env-var defaults (never overrides values already set)."""
+    """Make ``cache`` the cache root of every package and child process, and record the datasets ``study`` uses.
+
+    Links the study's ``additional_data/`` first (:func:`link_additional_data`).
+
+    Args:
+        cache: Cache folder.
+        study: Name of the study.
+    """
+    from geohierarchy.cache import set_cache_root
+
+    set_cache_root(cache)
     os.environ[ENV_VAR] = str(cache)
-    os.environ.setdefault("PYCENSUS_CACHE_DIR", str(pycensus_dir(cache, study)))
-    os.environ.setdefault("PYCENSUS_WORLDPOP_DIR", str(worldpop_dir(cache)))
-    os.environ.setdefault("TRANSITLOS_CACHE_DIR", str(cache / "transitlos"))
-    os.environ.setdefault("PYGTFSHANDLER_CACHE_DIR", str(cache / "pygtfshandler"))
-    os.environ.setdefault("URBANACCESSANALYZER_CACHE_DIR", str(cache))
-    os.environ.setdefault("GEOHIERARCHY_CACHE_DIR", str(cache))
+    link_additional_data(ROOT / STUDIES.get(study, study), Path(cache))
+    _install_usage_recorder(Path(cache), STUDIES.get(study, study))

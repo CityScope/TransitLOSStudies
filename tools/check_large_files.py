@@ -4,25 +4,29 @@
 Rules (the same in every repository of the project):
 
 * up to 10 MB: allowed;
-* over 10 MB and up to 50 MB: the first commit is refused with a warning; running the same commit again (the same file
+* over 10 MB and up to 49 MB: the first commit is refused with a warning; running the same commit again (the same file
   contents staged) goes through -- the refusal is remembered in ``.git/large_files_warned``;
-* over 50 MB: never allowed.
+* over 49 MB: never allowed.
 
 Usage:
     python tools/check_large_files.py              # check the staged files (what the pre-commit hook runs)
     python tools/check_large_files.py --all        # check every tracked and untracked, not-ignored file
     python tools/check_large_files.py --untracked  # check untracked, not-ignored files (what `git add .` would add)
+    python tools/check_large_files.py --hard       # every file, but only the limit that is never passed (what GitHub runs on every push)
     python tools/check_large_files.py --install    # install this script as the repository's git pre-commit hook
 
-Exit code 1 when a file breaks the rules. Note: ``git commit --no-verify`` skips every hook; do not use it to commit large files.
+Exit code 1 when a file breaks the rules. ``git commit --no-verify`` skips every hook; ``.github/workflows/large_files.yml`` then still refuses the hard limit.
 """
+from __future__ import annotations
+
 import stat
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
-SOFT_LIMIT_MB = 10   # above this a file must be listed in .large_files_allowed
-HARD_LIMIT_MB = 50   # above this a file is never committed
+SOFT_LIMIT_MB = 10   # above this a commit is refused once
+HARD_LIMIT_MB = 49   # above this a file is never committed
 WARNED_FILE = "large_files_warned"   # inside .git: blobs already refused once (path + blob id)
 
 
@@ -31,7 +35,7 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
-def sizes(check_all: bool, untracked: bool = False):
+def sizes(check_all: bool, untracked: bool = False) -> Iterator[tuple[str, int, str | None]]:
     """Yield ``(path, size in bytes, blob id or None)`` of the staged files (default), every file (``check_all``) or the untracked ones."""
     if untracked or check_all:
         args = ["ls-files", "-z"] + (["--others", "--exclude-standard"] if untracked else ["--cached", "--others", "--exclude-standard"])
@@ -39,7 +43,7 @@ def sizes(check_all: bool, untracked: bool = False):
             if path and Path(path).is_file():
                 yield path, Path(path).stat().st_size, None
     else:
-        for path in git("diff", "--cached", "--name-only", "--diff-filter=AM", "-z").split("\0"):
+        for path in git("diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z").split("\0"):
             if path:
                 yield path, int(git("cat-file", "-s", f":{path}")), git("rev-parse", f":{path}").strip()
 
@@ -74,14 +78,16 @@ def main() -> int:
     if "--install" in sys.argv:
         install()
         return 0
-    staged = not ("--all" in sys.argv or "--untracked" in sys.argv)
+    hard_only = "--hard" in sys.argv
+    everything = hard_only or "--all" in sys.argv
+    staged = not (everything or "--untracked" in sys.argv)
     seen = warned() if staged else set()
     soft, hard = SOFT_LIMIT_MB * 1_000_000, HARD_LIMIT_MB * 1_000_000
     bad, new_warn = [], []
-    for path, size, blob in sizes("--all" in sys.argv, "--untracked" in sys.argv):
+    for path, size, blob in sizes(everything, "--untracked" in sys.argv):
         if size > hard:
             bad.append((path, size, f"over {HARD_LIMIT_MB} MB: never committed"))
-        elif size > soft and (blob, path) not in seen:
+        elif size > soft and not hard_only and (blob, path) not in seen:
             bad.append((path, size, f"over {SOFT_LIMIT_MB} MB: run the same commit again if you really want it"))
             if blob:
                 new_warn.append(f"{blob} {path}")

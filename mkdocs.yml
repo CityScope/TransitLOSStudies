@@ -1,32 +1,92 @@
-site_name: Transit level of service
-site_description: Transit level-of-service maps and the studies behind them
+site_name: TransitLOSStudies
 site_url: https://cityscope.github.io/TransitLOSStudies/
+site_description: "Transit level-of-service maps of cities, Spain and the USA."
 repo_url: https://github.com/CityScope/TransitLOSStudies
-docs_dir: docs
+repo_name: CityScope/TransitLOSStudies
+edit_uri: edit/main/docs/
+exclude_docs: |
+  gen_api.py
+  requirements.txt
+  *.local.md
+
 theme:
   name: material
+  custom_dir: overrides
+  font:
+    text: Inter
+    code: JetBrains Mono
+  favicon: assets/favicon.svg
+  icon:
+    repo: fontawesome/brands/github
+    logo: material/city-variant-outline
+  palette:
+    scheme: default
+    primary: white
+    accent: red
   features:
+    - navigation.tabs
     - navigation.sections
+    - navigation.indexes
     - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
     - content.code.copy
-plugins:
-  - search
+    - content.code.annotate
+    - content.tabs.link
+
+extra_css:
+  - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js
+
 markdown_extensions:
+  - abbr
   - admonition
+  - attr_list
+  - md_in_html
   - tables
+  - footnotes
   - toc:
       permalink: true
-  - pymdownx.superfences
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
   - pymdownx.snippets:
       base_path: ["."]
       check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+extra:
+  accent: "#0F7C83"
+
+plugins:
+  - search
+
 nav:
-  - Maps: index.md
-  - Your own area: example.md
-  - The studies: studies.md
-  - Extending the studies: NEW_COUNTRY_OR_CITIES.md
-  - Fit reports:
-      - Overview: reports/index.md
-      - US final score: reports/us_flex_final_score.md
-      - US studies: reports/us_flex_studies.md
-      - City science: reports/city_science_flex.md
+  - Home: index.md
+  - User guide:
+      - The studies: studies.md
+      - Development view: development_view.md
+      - Spain, feeds that lost services: spain_feeds.md
+      - Extending the studies: NEW_COUNTRY_OR_CITIES.md
+  - How it works:
+      - Fit reports:
+          - Overview: reports/index.md
+          - City science: reports/city_science.md
+  - Contributing: https://github.com/CityScope/TransitLOSStudies/blob/main/CONTRIBUTING.md

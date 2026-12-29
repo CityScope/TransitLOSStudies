@@ -1,52 +1,43 @@
 # TransitLOSStudies
 
-Transit level-of-service studies built on the `transitLOS`, `pyGTFSHandler`, `pyCensus`, `geohierarchy` and `UrbanAccessAnalyzer`
-packages:
+Transit level-of-service maps, built with `geohierarchy`, `pyCensus`, `fancymaps`, `pyGTFSHandler`, `UrbanAccessAnalyzer` and `transitLOS`.
 
-- `city_science_network/`: 11 city maps (Andorra, Beer Sheva, Boston, Concepción, Gipuzkoa, Guadalajara, Hamburg, San Francisco,
-  Shanghai, Taipei, Toronto);
-- `spain_study/`, `usa_study/`: the nationwide Spain and US maps;
-- `usa_flex/`: the US flexible-scoring map and the score fits against observed transit use;
-- `example_metro_area/`: the same study for any area you choose, as a notebook (`example.ipynb`, runs in Google Colab) and a script.
+| Study | Area | Run | Writes |
+|---|---|---|---|
+| `city_science_network/` | 11 cities | `python run_all.py [city ...]` | `<city>/map.html` |
+| `spain/` | Spain | `python run_provinces.py`, `python build_spain_map.py` | `map_out/` |
+| `us_counties/` | United States | `python run_counties.py STATE`, `python merge_state.py` | `states/` |
 
-The maps and the docs: https://cityscope.github.io/TransitLOSStudies/. Any other area: open
-[`example_metro_area/example.ipynb` in Google Colab](https://colab.research.google.com/github/CityScope/TransitLOSStudies/blob/main/example_metro_area/example.ipynb).
+Each study has its own README. Docs: https://cityscope.github.io/TransitLOSStudies/. For any other area use
+[the notebook in Google Colab](https://colab.research.google.com/github/CityScope/transitLOS/blob/main/examples/transit_level_of_service.ipynb).
 
-The repository holds the code and the inputs that can no longer be downloaded (archived feeds, hand-built feeds with their
-`ASSUMED.md`, analysis areas, feed lists, the fits' warm start). Everything else is downloaded into the shared cache (`cache/`,
-or `STUDY_CACHE_DIR`) and regenerated.
+## Install
 
-## Running the studies
+```bash
+uv sync --all-packages
+export PYTHONPATH=tools:.
+```
 
-Each study folder has its own `run.sh`, which builds everything in it from the code, the inputs kept here and public downloads:
+API keys: `~/.config/ptlos/api_keys.json`. The fits need PyTorch: set `TORCH_PYTHON`.
 
-| Study | Command | Writes |
-|---|---|---|
-| City maps | `city_science_network/run.sh [city ...]` | `city_science_network/<city>/map.html` |
-| Spain map | `spain_study/run.sh` | `spain_study/data/_spain/` |
-| US map | `usa_study/run.sh` | `usa_study/data/_usa/` |
-| US flexible-scoring map + fit data | `usa_flex/run.sh` (after the US map) | `usa_flex/web_buf/`, `usa_flex/fit/data_buf/` |
-| Score study | `usa_flex/fit/score_study/ctrl_study7.sh`, then `ctrl_study7b.sh` | `usa_flex/fit/data_buf/torch_runs/` |
-| Any area | `example_metro_area/example.ipynb` or `python example_metro_area/example.py` | `example_metro_area/areas/<name>/` |
+## Layout
 
-Each `run.sh` checks its maps at the end with the shared `checks/` (`check_map_data.py`: the data files; `test_map.py`: the page
-opens and draws, with a screenshot; needs Playwright), writes its logs to `logs/` in its folder (`LOGS=` to change it) and resumes
-where it stopped. The US and Spain builds run one memory-capped process at a time (70 GB). The score fits need a Python with
-PyTorch (`TORCH_PYTHON=/path/to/python`) and a GPU with ~22 GB free, so map builds running at the same time use
-`TRANSITLOS_DEVICE=cpu`. API keys: see the pyGTFSHandler and pyCensus agent guides (one file, `~/.config/ptlos/api_keys.json`);
-the two Toronto census files that only a browser can download are listed in the pyCensus guide.
+| Folder | What |
+|---|---|
+| `tools/studytools/` | code two or more studies use; no study imports another |
+| `tools/` | large-file check, page server |
+| `checks/` | checks of a finished map (Playwright) |
+| `cache/` | shared downloads (or `STUDY_CACHE_DIR`), not tracked |
+| `<study>/additional_data/` | **required**: hand-made data and files only a person can obtain, not tracked |
 
-Shared by the studies: `tools/studytools/` (the per-area pipeline, stop scoring, shared cache and downloads; tests in
-`tools/tests/`), `checks/`, `memsched.py` (memory-capped parallel runs) and `study_cache_shared.py`. Anything used by one study
-only lives in that study's folder, and no study imports another study's code.
+`additional_data/` is not published. Its files cannot be downloaded: without them the studies stop at the start and cannot be reproduced. Each study's README lists them.
 
-Tests: `python -m pytest` in `tools/`, `city_science_network/` and `usa_study/`.
+New study or change: [CONTRIBUTING.md](https://github.com/CityScope/TransitLOSStudies/blob/main/CONTRIBUTING.md).
 
-## Large files
+## Rules
 
-A pre-commit hook (`tools/check_large_files.py`, installed with `python3 tools/check_large_files.py --install`) refuses a commit with a file over 10 MB once: run the same commit again to keep it. Files over 50 MB are never committed.
+- Tracked: code, docs, small settings and fit results. Never data, feeds, maps, keys or notes about a machine (`*.local.md`).
+- Files over 10 MB are refused once and over 49 MB always: `python3 tools/check_large_files.py --install`.
+- Tests: `python -m pytest` in `tools/` and in `city_science_network/`.
 
-## Local files
-
-This repository is public. API keys, notes about a particular machine or its processes (hosting, uploads, local paths) and
-upload scripts are never committed: keep notes as `*.local.md` or under `local/`, which `.gitignore` excludes.
+Licence: [EUPL-1.2](LICENSE)

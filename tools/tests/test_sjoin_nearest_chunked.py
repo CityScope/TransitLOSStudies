@@ -1,25 +1,15 @@
-"""Tests for `studytools.pipeline._sjoin_nearest_chunked`, the bounding-box-chunked
-`gpd.sjoin_nearest` wrapper added to fix a Boston-scale OOM in
-`_census_geometries_with_score`'s unmatched-polygon fallback (see the
-chunking-pattern docstring on `_sjoin_nearest_chunked` and, for the earlier
-analogous fix this one is modeled on, `h3_population.py`'s `_edge_chunks`/
-`population_and_access_to_h3`).
-
-The key correctness property under test: chunking `left` and restricting each
-chunk's `right` candidates to a padded local bounding box must produce the
-exact same nearest match as one unchunked `gpd.sjoin_nearest(left, right)`
-call, as long as the pad comfortably covers the true nearest distance.
+"""`_sjoin_nearest_chunked` (candidates in a padded box per chunk) gives the matches of `gpd.sjoin_nearest`.
 """
 
 import geopandas as gpd
 import numpy as np
-import pandas as pd
 from shapely.geometry import Point
 
 from studytools.pipeline import _sjoin_nearest_chunked
 
 
 def _make_points(n, spacing=100.0, seed=0):
+    """Random points in a metric CRS."""
     rng = np.random.default_rng(seed)
     xs = rng.uniform(0, spacing * n, size=n)
     ys = rng.uniform(0, spacing * n, size=n)
@@ -31,8 +21,8 @@ def _make_points(n, spacing=100.0, seed=0):
 
 
 def test_chunked_matches_unchunked_small_case_below_threshold():
-    # len(left) <= chunk_size takes the direct, unchunked branch -- still
-    # exercise it so a future change to the threshold doesn't silently break it.
+    # len(left) <= chunk_size: unchunked branch
+    """Unchunked branch."""
     left = _make_points(10, seed=1)
     right = _make_points(50, seed=2)
     left["_geo_idx"] = np.arange(len(left))
@@ -42,9 +32,8 @@ def test_chunked_matches_unchunked_small_case_below_threshold():
 
 
 def test_chunked_matches_unchunked_forces_chunking_branch():
-    # A wide, dense grid of `right` points and a small chunk_size so the
-    # bounding-box-restricted branch actually runs (not the len<=chunk_size
-    # passthrough), with a generous pad so no true nearest match is missed.
+    # small chunks, pad larger than any nearest distance
+    """Chunked branch."""
     left = _make_points(500, spacing=50.0, seed=3)
     right = _make_points(3_000, spacing=50.0, seed=4)
     left["_geo_idx"] = np.arange(len(left))
@@ -59,9 +48,8 @@ def test_chunked_matches_unchunked_forces_chunking_branch():
 
 
 def test_chunked_falls_back_to_full_candidates_when_local_box_empty():
-    # `right` is far outside any chunk's padded bounding box -- the "pad too
-    # small" fallback to the full candidate set must still find it rather
-    # than dropping the match.
+    # empty box: falls back to all candidates
+    """Fallback finds the match."""
     left = _make_points(10, spacing=10.0, seed=5)
     far_point = gpd.GeoDataFrame(
         {"value": [999.0]}, geometry=[Point(1_000_000.0, 1_000_000.0)], crs="EPSG:32619"
@@ -74,11 +62,7 @@ def test_chunked_falls_back_to_full_candidates_when_local_box_empty():
 
 
 def test_memory_scales_with_chunk_size_not_dataset_size():
-    """Peak candidate-set size per `gpd.sjoin_nearest` call should be bounded
-    by the local bounding box, not the size of `right` -- the whole point of
-    this fix. Monkeypatch `gpd.sjoin_nearest` to record how many candidate
-    rows it was actually handed on each call.
-    """
+    """Each call gets only the candidates of the local box."""
     import studytools.pipeline as pipeline_mod
 
     left = _make_points(1_000, spacing=20.0, seed=6)
@@ -89,6 +73,7 @@ def test_memory_scales_with_chunk_size_not_dataset_size():
     real_sjoin_nearest = gpd.sjoin_nearest
 
     def _spy(left_df, right_df, **kwargs):
+        """Records the candidate count."""
         call_sizes.append(len(right_df))
         return real_sjoin_nearest(left_df, right_df, **kwargs)
 
@@ -100,6 +85,4 @@ def test_memory_scales_with_chunk_size_not_dataset_size():
         pipeline_mod.gpd.sjoin_nearest = orig
 
     assert call_sizes, "sjoin_nearest was never called"
-    # Every chunk's candidate set should be a small local slice, nowhere near
-    # the full 20,000-row `right` grid.
     assert max(call_sizes) < len(right) / 2

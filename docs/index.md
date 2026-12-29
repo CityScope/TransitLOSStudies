@@ -1,16 +1,17 @@
 # Transit level of service maps
 
-| Map | |
+| Study | Coverage |
 |---|---|
-| **City Science Network**: 11 metropolitan areas | [Open the map](https://cs-futurecities.media.mit.edu/cs_transit_score/) |
-| **USA**: every county | [Open the map](https://cs-futurecities.media.mit.edu/us_transit_los/) |
-| **Spain**: every province | [Open the map](https://cs-futurecities.media.mit.edu/spain_los/) |
+| **City Science Network** | 11 metropolitan areas |
+| **USA** | every county |
+| **Spain** | every province |
+
+The interactive maps of these studies are built by the code in this repository (`city_science_network`, `us_counties`, `spain`) and can be published on any static web host.
 
 ## Your own area
 
 The same study for any area, from public data:
-[open the notebook in Google Colab](https://colab.research.google.com/github/CityScope/TransitLOSStudies/blob/main/example_metro_area/example.ipynb)
-([how it works](example.md)).
+[open the notebook in Google Colab](https://colab.research.google.com/github/CityScope/transitLOS/blob/main/examples/transit_level_of_service.ipynb).
 
 ## The studies
 
@@ -18,6 +19,7 @@ How the maps are built and how to run them again: [the studies](studies.md).
 
 The packages behind them, each with its own documentation:
 [geohierarchy](https://cityscope.github.io/geohierarchy/),
+[pygeofeatures](https://cityscope.github.io/pyGeoFeatures/),
 [pyCensus](https://cityscope.github.io/pyCensus/),
 [pyGTFSHandler](https://cityscope.github.io/pyGTFSHandler/),
 [UrbanAccessAnalyzer](https://cityscope.github.io/UrbanAccessAnalyzer/),

@@ -1,23 +1,4 @@
-"""Correctness test for the cell-batching fix in `h3_population.population_and_access_to_h3`.
-
-2026-08-31: real, watchdog-instrumented measurement against Shanghai's
-cached data showed that even after bbox-restricting each edge chunk's
-candidate H3 cells (`local_cells`), a single `edges_to_h3_by_distance` call
-against a megaregion-scale candidate set (millions of cells) alone drove RSS
-past several extra GB before returning -- independent of `edge_chunk_size`.
-The fix sub-batches `local_cells` into groups of `cell_batch_size` and
-merges each batch's result into the running accumulator via the same
-Max()-safe merge already used across edge chunks (see `_merge` in
-`h3_population.py`).
-
-This test exercises exactly that merge invariant directly against
-`geohierarchy.edges_to_h3_by_distance` (the function actually called per
-batch): batching the candidate cells and merging results chunk-by-chunk via
-group_by/max must produce the *same* result as one unbatched call -- both
-matched cells (via the KD-tree radius match) and fallback cells (via the
-nearest-street fallback), since `fallback_radius_multiplier`'s search radius
-depends only on which edges and cells are handed to a given call, not on
-how many *other* cells happen to be batched alongside them.
+"""`edges_to_h3_by_distance` over batches of cells, merged by max as in `h3_population`, equals one call.
 """
 
 import geopandas as gpd
@@ -31,9 +12,8 @@ from geohierarchy.utils import h3_cells
 
 @pytest.fixture
 def scattered_edges():
-    # A handful of short streets scattered across the bbox below, so
-    # different candidate cells end up matched (within `margin_m`) vs. only
-    # reachable via the nearest-street fallback.
+    # some cells match within `margin_m`, others only by the fallback
+    """Four short streets."""
     return gpd.GeoDataFrame(
         {
             "level_of_service": [10.0, 20.0, 30.0, 40.0],
@@ -50,12 +30,14 @@ def scattered_edges():
 
 @pytest.fixture
 def candidate_cells(scattered_edges):
+    """Res-9 cells of the box."""
     bbox_gdf = gpd.GeoDataFrame({"geometry": [box(0, 0, 0.05, 0.05)]}, crs="EPSG:4326")
     grid = h3_cells(bbox_gdf, resolution=9)
     return grid["h3"].tolist()
 
 
 def _merge(base: pl.DataFrame | None, part: pl.DataFrame) -> pl.DataFrame:
+    """Max per cell of two results."""
     if base is None:
         return part
     if part.is_empty():
@@ -68,6 +50,7 @@ def _merge(base: pl.DataFrame | None, part: pl.DataFrame) -> pl.DataFrame:
 
 
 def test_cell_batching_matches_unbatched(scattered_edges, candidate_cells):
+    """Batched equals unbatched."""
     assert len(candidate_cells) > 8, "fixture should produce enough cells to make batching meaningful"
 
     unbatched = edges_to_h3_by_distance(
@@ -105,10 +88,8 @@ def test_cell_batching_matches_unbatched(scattered_edges, candidate_cells):
 
 
 def test_cell_batching_disabled_is_single_batch(scattered_edges, candidate_cells):
-    # `cell_batch_size=0`/`None` in `population_and_access_to_h3` means "one
-    # call, no sub-batching" -- sanity check that a batch size >= the full
-    # candidate list behaves identically to the unbatched call (the actual
-    # code path taken when `len(local_cells) <= cell_batch_size`).
+    # a batch at least as large as the list is one plain call
+    """One batch equals the plain call."""
     unbatched = edges_to_h3_by_distance(
         scattered_edges,
         candidate_cells,

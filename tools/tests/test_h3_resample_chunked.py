@@ -1,11 +1,4 @@
-"""Correctness test: `_resample_h3_chunked` must match unchunked `_resample_h3`.
-
-Part of the H3-chunked pipeline (see `docs/H3_CHUNKED_PIPELINE_DESIGN.md`):
-`_resample_h3_chunked` partitions the input grid by each row's H3 res-4
-ancestor before resampling, to bound peak memory on oversized AOIs
-(Boston/Shanghai). Unlike the isochrone chunking, this is a pure group-by
-aggregation with no buffer/overlap concept, so chunked and unchunked results
-must be *exactly* equal (row order aside), not just close.
+"""`_resample_h3_chunked` (by res-4 parent) gives exactly the result of `_resample_h3`.
 """
 
 import h3
@@ -16,13 +9,7 @@ from studytools.pipeline import _resample_h3, _resample_h3_chunked
 
 
 def _real_cells_across_multiple_res4_parents(n_per_parent=6, n_parents=3, base_res=9):
-    """Pick real H3 cells spread across several distinct res-4 parent cells.
-
-    Starts from a real res-4 cell (San Francisco-ish) and walks to
-    neighboring res-4 cells via `grid_disk` so the test actually exercises
-    multiple chunks, then, for each, takes several of its real res-`base_res`
-    descendants (`cell_to_children` walked down one level at a time).
-    """
+    """H3 cells spread over several res-4 parents."""
     start_res4 = h3.latlng_to_cell(37.7749, -122.4194, 4)
     res4_cells = list(h3.grid_disk(start_res4, 2))[:n_parents]
 
@@ -38,6 +25,7 @@ def _real_cells_across_multiple_res4_parents(n_per_parent=6, n_parents=3, base_r
 
 
 def test_resample_h3_chunked_matches_unchunked():
+    """Same cells and values."""
     cells = _real_cells_across_multiple_res4_parents()
     rng = np.random.default_rng(0)
     n = len(cells)

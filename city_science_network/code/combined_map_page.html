@@ -1,0 +1,823 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>transitLOS -- combined city map</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.13.0/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@5.13.0/dist/maplibre-gl.js"></script>
+<style>
+  html, body {{ margin:0; padding:0; height:100%; font:13px/1.4 sans-serif; }}
+  #cityIframe {{ position:absolute; top:0; left:0; right:0; bottom:0; width:100%; height:100%; border:0; }}
+  /* All-cities low-zoom overview: same
+     fullscreen footprint as #cityIframe -- exactly one of the two is
+     visible at a time, toggled by JS below (`switchToCity`/
+     `switchToOverview`), never both. */
+  #overviewMap {{ position:absolute; top:0; left:0; right:0; bottom:0; width:100%; height:100%; display:none; }}
+  /* Text label below each circle marker (see `ensureOverviewMap`), so a big circle doesn't carry wide pill
+     text on top of it. */
+  .overviewMarker {{
+    background:rgba(255,255,255,0.92); color:#222; font:600 11px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; white-space:nowrap;
+    padding:2px 6px; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.3);
+    margin-top:3px;
+  }}
+  .overviewMarker:hover {{ background:#2b6cb0; color:#fff; }}
+
+  /* Fallback-only top-center pill, living in THIS (wrapper) document --
+     hidden once `injectCitySelector()` (page template JS) successfully
+     merges a real `<select>` into the iframed city's own `#top-center-bar`
+     (immediately left of its scenario select), which is the normal path.
+     This pill + `#cityDropdown` below only render if that injection fails
+     (cross-origin iframe, or a map build genuinely missing
+     `#top-center-bar`) -- kept reachable rather than erroring, not the
+     primary UI. */
+  #citySelectorBar {{
+    display:flex; align-items:center; gap:6px; position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:1301; box-sizing:border-box; max-width:calc(100vw - 120px);
+    background:#fff; border-radius:12px; box-shadow:0 2px 14px rgba(20,30,45,.2); min-height:38px; padding:4px 12px; white-space:nowrap;
+    font:13px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:#1f2933; cursor:pointer; user-select:none;
+  }}
+  #citySelectorBar .v {{ font-weight:600; overflow:hidden; text-overflow:ellipsis; }}
+  #citySelectorBar .k {{ opacity:.65; }}
+  #citySelectorBar .caret {{ font-size:10px; opacity:.6; }}
+  /* a phone zooms with the fingers: only the language and the dark button are left, beside the city */
+  .ptlos-mobile #overviewMap .maplibregl-ctrl-zoom-in, .ptlos-mobile #overviewMap .maplibregl-ctrl-zoom-out, .ptlos-mobile #overviewMap .maplibregl-ctrl-compass {{ display:none !important; }}
+  .ptlos-mobile #overviewMap .maplibregl-ctrl-top-left {{ left:0 !important; }}
+  .ptlos-mobile #citySelectorBar {{ left:auto; right:10px; transform:none; max-width:calc(100vw - 110px); }}
+  #overviewMap .maplibregl-ctrl-group {{ border-radius:12px; overflow:hidden; box-shadow:0 2px 14px rgba(20,30,45,.2); }}
+  /* Dropdown LIST for the fallback pill above -- only ever shown alongside
+     it (the primary `<select>` path opens/closes natively, no overlay
+     needed). */
+  #cityDropdown {{
+    position:absolute; top:54px; left:50%; transform:translateX(-50%); z-index:1301; font:13px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:white; border-radius:12px; box-shadow:0 4px 22px rgba(20,30,45,.26);
+    min-width:180px; max-height:60vh; overflow:auto; display:none;
+  }}
+  #cityDropdown.open {{ display:block; }}
+  #cityDropdown .opt {{
+    padding:8px 12px; cursor:pointer; border-bottom:1px solid #eee;
+  }}
+  #cityDropdown .opt:last-child {{ border-bottom:none; }}
+  #cityDropdown .opt:hover {{ background:#f0f4ff; }}
+  #cityDropdown .opt.active {{ background:#e8edff; font-weight:600; }}
+</style>
+</head>
+<body>
+<!--CUSTOM_SELECT_JS-->
+<iframe id="cityIframe" src="about:blank" data-first="{initial_src}"></iframe>
+<div id="overviewMap"></div>
+
+<div id="citySelectorBar"><span class="k">City</span><span class="v" id="citySelectorLabel"></span><span class="caret">&#9662;</span></div>
+<div id="cityDropdown">{dropdown_options}</div>
+
+<!-- Shared "Place rank" popup, from `transitlos.map.build`'s own bottom-left
+     📊 stats panel -- the SAME implementation a per-city map.html's own
+     "Place rank" tab uses (see `build_place_rank_panel_block`), reduced to
+     just that tab. Injected verbatim after `.format()` (below), not through
+     it, since its own HTML/JS contains real unescaped `{{`/`}}`. -->
+<!-- Unified stats panel: the SAME `_stats_panel_html`/`_stats_panel_js`
+     building blocks a real per-city `map.html` uses for its own bottom-left
+     📊 panel, so "Place rank" (cross-city) is the first tab and
+     Distribution/Regression/ANOVA/Discretization follow it -- but computed
+     over the CURRENTLY SELECTED place's own per-h3-cell data, not a
+     cross-city average. `window.__statsData` starts empty and is populated
+     (and re-populated on every city switch) by `__loadStatsDataForCity`
+     below, which fetches that place's own `results/stats_data.json` -- the
+     exact same payload a per-city map.html bakes inline for itself. -->
+<script>window.__statsData = {{}};</script>
+<!--STATS_PANEL-->
+
+<!-- "Download data" panel -- same shared implementation a per-city map.html
+     uses (`build_download_panel_block`), but with the place dropdown enabled
+     (`place_options` below) since the combined page has no data of its own:
+     each option points at that city's own `results/{{metro,core}}/downloads/
+     ...` files via a per-city base path (`window.__downloadBasePaths`). -->
+<!--DOWNLOAD_PANEL-->
+
+<script>
+var CITIES = {cities_json};
+// the city the map opens on is drawn at random at every start, so no city has priority (the dropdown still lists them best first)
+var currentKey = (function() {{ var m = CITIES.filter(function(c) {{ return new RegExp('/' + c.key + '/?(combined_map\\.html)?$').test(location.pathname); }})[0]; return m ? m.key : null; }})() || (CITIES.length ? CITIES[Math.floor(Math.random() * CITIES.length)].key : {initial_key_json});
+
+function __srcBase() {{ return location.pathname.replace(new RegExp('(' + CITIES.map(function(k) {{ return k.key; }}).join('|') + ')/?(combined_map\\.html)?$'), '').replace(/combined_map\.html$/, ''); }}   // the folder the city folders sit in (a city's own address is one level down)
+function selectCity(key) {{
+  var c = null;
+  for (var i = 0; i < CITIES.length; i++) if (CITIES[i].key === key) c = CITIES[i];
+  if (!c) return;
+  // Only reassign `iframe.src` (a real navigation/reload) when the city
+  // actually changed -- `switchToCity` below can call this for the SAME
+  // city already loaded (e.g. zooming back into the city you just zoomed
+  // out of, on the overview map), and reloading an already-correct iframe
+  // would lose that map's own zoom/pan/scenario state for no reason.
+  if (key !== currentKey || document.getElementById('cityIframe').getAttribute('src') !== __srcBase() + c.map_src) {{
+    document.getElementById('cityIframe').src = __srcBase() + c.map_src;
+  }}
+  currentKey = key;
+  document.getElementById('cityDropdown').classList.remove('open');
+  renderDropdown();
+  updateCitySelectorLabel();
+  __loadStatsDataForCity(key);
+}}
+
+// -- Low-zoom "all cities" overview <-> single-city auto-switch --
+// Two exclusive modes: the city iframe (`#cityIframe`) and `#overviewMap`, a small MapLibre map with one
+// marker per city (`CITIES[i].center`), switched by zoom level.
+var MODE_CITY = 'city', MODE_OVERVIEW = 'overview';
+var __mode = MODE_CITY;
+var __overviewMap = null;
+// Low enough that a city's own map takes over early, in both directions.
+var OVERVIEW_ZOOM_THRESHOLD = 5;
+
+// Same red-yellow-green ramp convention every access-score display in this
+// app already uses (0 = red, 1 = green). Top-level (not nested inside
+// `ensureOverviewMap`) so the Ranking tab's hook `window.__onRankRendered` below can also
+// reach it, independent of whether the overview map itself has been built
+// yet.
+function __scoreColor(v) {{
+  if (v == null || isNaN(v)) return '#888';
+    // level_of_service is a 0-100 scale; this clamp and interpolation must match it.
+  v = Math.max(0, Math.min(100, v)) / 100;
+  var stops = v < 0.5
+    ? [[214, 47, 39], [255, 208, 66], v * 2]
+    : [[255, 208, 66], [26, 152, 80], (v - 0.5) * 2];
+  var a = stops[0], b = stops[1], t = stops[2];
+  var rgb = [0, 1, 2].map(function(k) {{ return Math.round(a[k] + (b[k] - a[k]) * t); }});
+  return 'rgb(' + rgb.join(',') + ')';
+}}
+
+// The baked `c.metro_median_access` comes from summary.json, which a `--map-only` rebuild does not rewrite,
+// so it can differ from the Ranking tab's live value. `__latestScoreByKey` keeps the newest value per city
+// (from `window.__onRankRendered`), falling back to the baked one, and applies it to markers whether they are
+// built before or after it arrives.
+var __overviewMarkerRefs = {{}}; // key -> {{circleEl, labelEl}}
+var __latestScoreByKey = {{}}; // key -> population-weighted median access (live, once known)
+var __latestColorByKey = {{}}; // key -> CSS colour chosen by the rank tab's settings (weight / mean-median / rank-by), once known
+var __latestTextByKey = {{}};  // key -> label suffix (" — 55.2") for the same settings
+function __applyOverviewMarkerScore(key, score) {{
+  var ref = __overviewMarkerRefs[key];
+  if (!ref) return;
+  ref.circleEl.style.background = (key in __latestColorByKey) ? __latestColorByKey[key] : __scoreColor(score);
+  var c = null;
+  for (var i = 0; i < CITIES.length; i++) if (CITIES[i].key === key) c = CITIES[i];
+  ref.labelEl.textContent = (c ? c.display_name : key) + ((key in __latestTextByKey) ? __latestTextByKey[key] : (score != null ? ' — ' + score.toFixed(1) : ''));
+  if (window.__declutterCityLabels) window.__declutterCityLabels();
+}}
+// The balls follow the Ranking tab (`window.__rkLast`, published by the tab every time its list is drawn): what it ranks by, the value of every place, its text.
+function __fmtBigRank(v) {{ return v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(v >= 1e4 ? 0 : 1) + 'k' : v.toFixed(0); }}
+function __recolorFromRank() {{
+  var last = window.__rkLast;
+  if (!last) return;
+  var rankBy = last.rankBy, vals = {{}}, texts = last.text, known = last.known || [];
+  CITIES.forEach(function(c) {{ var x = last.values[c.key]; if (x !== null && x !== undefined && !isNaN(x)) vals[c.key] = x; }});
+  var keys = Object.keys(vals);
+  if (!keys.length) return;
+  var sorted = keys.map(function(k) {{ return vals[k]; }}).sort(function(a, b) {{ return a - b; }});
+  CITIES.forEach(function(c) {{
+    var k = c.key;
+    if (!(k in vals)) {{
+      // lacks the chosen weight / data: shown grey and unranked (not silently the stale default)
+      if (known.indexOf(k) >= 0) {{ __latestColorByKey[k] = '#888'; __latestTextByKey[k] = ''; delete __latestScoreByKey[k]; __applyOverviewMarkerScore(k, null); }}
+      return;
+    }}
+    var x = vals[k];
+    if (rankBy === 'score') {{ __latestColorByKey[k] = __scoreColor(x); __latestTextByKey[k] = ' — ' + x.toFixed(1); }}
+    else {{
+      var below = sorted.filter(function(y) {{ return rankBy === 'invest' ? y > x : y < x; }}).length;   // colour by rank among the cities (0 = worst, 100 = best; for investment needed the least money is best)
+      __latestColorByKey[k] = __scoreColor(sorted.length > 1 ? 100 * below / (sorted.length - 1) : 100);
+      __latestTextByKey[k] = ' — ' + (texts && texts[k] != null ? texts[k] : (rankBy === 'offer' ? __fmtBigRank(x) : x.toFixed(0)));
+    }}
+    __latestScoreByKey[k] = x;
+    __applyOverviewMarkerScore(k, x);
+  }});
+}}
+window.__recolorFromRank = __recolorFromRank;
+window.__onRankRendered = __recolorFromRank;   // called by the Ranking tab after it draws its list
+// The globe shows the current ranking from the first paint, not the build-time numbers: the Ranking tab's own default (level of service, mean, people-weighted, UN metro area)
+// is read from ranking/ranking.json at once; the tab replaces it as soon as it draws its list.
+(function() {{
+  fetch('ranking/ranking.json').then(function(r) {{ return r.ok ? r.json() : null; }}).then(function(d) {{
+    var rows = d && d.levels && d.levels.metro; if (!rows || window.__rkLast) return;
+    var last = {{level: 'metro', rankBy: 'score', weight: 'population', method: 'mean', values: {{}}, text: {{}}, known: []}};
+    rows.forEach(function(r) {{ last.known.push(r.id); var v = r.mean_population; if (v != null && !isNaN(v)) {{ last.values[r.id] = v; last.text[r.id] = v.toFixed(1); }} }});
+    window.__rkLast = last; __recolorFromRank();
+  }}).catch(function() {{ /* the build-time numbers stay */ }});
+}})();
+
+function __nearestCity(lon, lat) {{
+  var best = null, bestD = Infinity;
+  for (var i = 0; i < CITIES.length; i++) {{
+    var c = CITIES[i];
+    if (!c.center) continue;
+    var dx = c.center[0] - lon, dy = c.center[1] - lat;
+    var d = dx * dx + dy * dy;
+    if (d < bestD) {{ bestD = d; best = c; }}
+  }}
+  return best;
+}}
+
+function __maxSwitchZoom() {{
+  var m = OVERVIEW_ZOOM_THRESHOLD + 1;
+  for (var i = 0; i < CITIES.length; i++) {{
+    if (CITIES[i].switch_zoom != null && CITIES[i].switch_zoom > m) m = CITIES[i].switch_zoom;
+  }}
+  return m;
+}}
+
+function ensureOverviewMap() {{
+  if (__overviewMap) return __overviewMap;
+  var pts = [];
+  for (var i = 0; i < CITIES.length; i++) if (CITIES[i].center) pts.push(CITIES[i]);
+  // the globe opens centred on the city drawn at random for this start (currentKey), so no city has priority
+  var __startCity = pts.filter(function(c) {{ return c.key === currentKey; }})[0] || pts[0], __startCenter = __startCity ? __startCity.center : [0, 20];
+  __overviewMap = new maplibregl.Map({{
+    container: 'overviewMap',
+    // Same simple background map as the individual places (see
+    // `geohierarchy.maps.maplibre.render.BASEMAP_STYLES`/`DEFAULT_BASEMAP`):
+    // a full MapLibre vector style (OpenFreeMap), so the world map and every
+    // city map look consistent.
+    style: 'https://tiles.openfreemap.org/styles/positron',
+    center: __startCenter,
+    zoom: 2,
+        // The overview must be able to reach every city's own `switch_zoom`, or zooming in could never switch.
+    maxZoom: Math.max(OVERVIEW_ZOOM_THRESHOLD + 2, __maxSwitchZoom() + 1),
+  }});
+  __overviewMap.addControl(new maplibregl.NavigationControl(), 'top-left');
+  // The library ignores the first notice of the container's size: a page that changes size while it opens kept a map of the old height.
+  var __fitOverview = function() {
+    var el = __overviewMap.getContainer(), c = __overviewMap.getCanvas();
+    if (el.clientWidth && el.clientHeight && (Math.abs(c.clientWidth - el.clientWidth) > 1 || Math.abs(c.clientHeight - el.clientHeight) > 1)) __overviewMap.resize();
+  };
+  ['load', 'idle'].forEach(function(e) { __overviewMap.on(e, __fitOverview); });
+  ['resize', 'focus', 'pageshow'].forEach(function(e) { window.addEventListener(e, __fitOverview); });
+  new ResizeObserver(__fitOverview).observe(__overviewMap.getContainer());
+    // Radius ~ sqrt(population), so circle area is proportional; the domain is this page's own cities.
+  var __pops = pts.map(function(c) {{ return c.metro_total_population; }}).filter(function(v) {{ return v != null && v > 0; }});
+  var __popMin = __pops.length ? Math.min.apply(null, __pops) : 0;
+  var __popMax = __pops.length ? Math.max.apply(null, __pops) : 1;
+  var MIN_R = 5, MAX_R = 46;  // more contrast between small and large cities
+  function __popRadius(pop) {{
+    if (pop == null || pop <= 0 || __popMax <= __popMin) return MIN_R;
+    var t = (Math.sqrt(pop) - Math.sqrt(__popMin)) / (Math.sqrt(__popMax) - Math.sqrt(__popMin));
+    return MIN_R + t * (MAX_R - MIN_R);
+  }}
+  __overviewMap.on('load', function() {{
+    try {{ __overviewMap.setProjection({{type: 'globe'}}); }} catch (e) {{}}   // the world overview is a globe that flattens to Web Mercator when zooming into a city
+    if (pts.length > 1) {{
+      var bounds = new maplibregl.LngLatBounds();
+      pts.forEach(function(c) {{ bounds.extend(c.center); }});
+      // globe: the whole sphere fits the viewport, centred on the city of this start
+      var __cv = __overviewMap.getCanvas(), __gz = Math.log2(Math.min(__cv.clientWidth, __cv.clientHeight) * 0.9 * Math.PI / 512);
+      __overviewMap.jumpTo({{center: __startCenter, zoom: Math.max(__gz * 0.9, 0.7)}});
+    }}
+    pts.forEach(function(c) {{
+      // Prefer the LIVE value (`__recolorFromRank`, fed by the Ranking tab) once
+      // known; `c.metro_median_access` (stale build-time `summary.json`
+      // value -- see the big comment above `__overviewMarkerRefs`) is only
+      // the initial placeholder until that arrives.
+      var score = (c.key in __latestScoreByKey) ? __latestScoreByKey[c.key] : c.metro_median_access;
+      var r = __popRadius(c.metro_total_population);
+            // `wrap` is sized and anchored to the circle only, and the label is absolutely positioned below it, so
+            // the label cannot shift the circle off `c.center` (very visible when zoomed out). Do not set
+            // `position` on `wrap`: it would override MapLibre's `position:absolute` and misplace the marker.
+      var wrap = document.createElement('div');
+      wrap.style.cssText = 'width:' + (r * 2) + 'px;height:' + (r * 2) + 'px;cursor:pointer;';
+      var circle = document.createElement('div');
+      circle.className = 'overviewCircle';
+      circle.style.cssText = 'width:100%;height:100%;border-radius:50%;' +
+        'background:' + ((c.key in __latestColorByKey) ? __latestColorByKey[c.key] : __scoreColor(score)) + ';border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.4);';
+      var label = document.createElement('div');
+      label.className = 'overviewMarker';
+      label.style.cssText = 'position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:3px;';
+      label.textContent = c.display_name + ((c.key in __latestTextByKey) ? __latestTextByKey[c.key] : (score != null ? ' — ' + score.toFixed(1) : ''));
+      wrap.appendChild(circle);
+      wrap.appendChild(label);
+      __overviewMarkerRefs[c.key] = {{circleEl: circle, labelEl: label}};
+            // Fly to the city; the `zoomend` handler below does the switch, as for a manual zoom.
+      wrap.addEventListener('click', function(ev) {{
+        ev.stopPropagation();
+                // This city's own startup zoom, so the iframe does not re-zoom on load.
+        var targetZoom = (c.switch_zoom != null ? c.switch_zoom : OVERVIEW_ZOOM_THRESHOLD + 1);
+        __flyingTo = c.key;
+        __overviewMap.flyTo({{center: c.center, zoom: targetZoom, duration: 1200}});
+      }});
+      new maplibregl.Marker({{element: wrap, anchor: 'center'}}).setLngLat(c.center).addTo(__overviewMap);
+    }});
+    // City labels never overlap each other (nor another city's circle): in priority order (best score first) each label takes the first
+    // free spot among below / above / right / left of its circle; a label with no free spot is hidden until the view changes.
+    var __labelSpots = [
+      'top:100%;bottom:auto;left:50%;right:auto;transform:translateX(-50%);margin:3px 0 0 0;',
+      'bottom:100%;top:auto;left:50%;right:auto;transform:translateX(-50%);margin:0 0 3px 0;',
+      'left:100%;right:auto;top:50%;bottom:auto;transform:translateY(-50%);margin:0 0 0 4px;',
+      'right:100%;left:auto;top:50%;bottom:auto;transform:translateY(-50%);margin:0 4px 0 0;',
+    ];
+    var __declutterQueued = false;
+    function __hit(a, b) {{ return !(a.right + 2 < b.left || a.left - 2 > b.right || a.bottom + 1 < b.top || a.top - 1 > b.bottom); }}
+    function __declutterLabels() {{
+      __declutterQueued = false;
+      var keys = pts.slice().sort(function(a, b) {{
+        var sa = (a.key in __latestScoreByKey) ? __latestScoreByKey[a.key] : a.metro_median_access;
+        var sb = (b.key in __latestScoreByKey) ? __latestScoreByKey[b.key] : b.metro_median_access;
+        return (sb == null ? -1 : sb) - (sa == null ? -1 : sa);
+      }}).map(function(c) {{ return c.key; }});
+      var circles = {{}};
+      keys.forEach(function(k) {{ circles[k] = __overviewMarkerRefs[k].circleEl.getBoundingClientRect(); }});
+      var placed = [];
+      keys.forEach(function(k) {{
+        var ref = __overviewMarkerRefs[k], el = ref.labelEl, done = false;
+        el.style.visibility = 'visible';
+        for (var i = 0; i < __labelSpots.length && !done; i++) {{
+          el.style.cssText = 'position:absolute;white-space:nowrap;' + __labelSpots[i];
+          var r = el.getBoundingClientRect();
+          var clash = placed.some(function(p) {{ return __hit(r, p); }}) ||
+            keys.some(function(o) {{ return o !== k && __hit(r, circles[o]); }});
+          if (!clash) {{ placed.push(r); done = true; }}
+        }}
+        if (!done) {{ el.style.cssText = 'position:absolute;white-space:nowrap;' + __labelSpots[0] + 'visibility:hidden;'; }}
+      }});
+    }}
+    window.__declutterCityLabels = function() {{
+      if (__declutterQueued) return; __declutterQueued = true; requestAnimationFrame(__declutterLabels);
+    }};
+    __overviewMap.on('move', window.__declutterCityLabels);
+    window.addEventListener('resize', window.__declutterCityLabels);
+    window.__declutterCityLabels();
+    if (window.__rkLast) __recolorFromRank();   // the ranking was read before the globe was ready
+  }});
+  // Zooming IN past the threshold on the overview map auto-picks whichever
+  // city's marker is closest to the current view center and switches to it
+  // -- "if user zooms to another city change automatically the city".
+  var __padNow = -1;   // on a phone the open statistics sheet covers the lower part of the page: the globe stays centred in what is left
+  setInterval(function() {{
+    var sp = document.getElementById('statsPanel'), root = document.documentElement.classList, on = root.contains('ptlos-mobile') && sp && sp.offsetHeight > 0 && !root.contains('ptlos-sheet-tall');
+    var pad = on ? sp.offsetHeight : 0; if (pad === __padNow || (root.contains('ptlos-sheet-tall') && __padNow > 0) || __mode !== MODE_OVERVIEW) return;
+    var h = __overviewMap.getContainer().clientHeight, w = __overviewMap.getContainer().clientWidth, first = __padNow < 0; __padNow = pad; if (first && !pad) return;
+    if (__overviewMap.getZoom() > 3) return;
+    __overviewMap.easeTo({{padding: {{bottom: pad, top: pad ? 50 : 0, left: 0, right: 0}}, zoom: Math.max(Math.log2(Math.min(w, h - pad - (pad ? 50 : 0)) * 0.9 * Math.PI / 512) - 0.3, -1), duration: 300}});
+  }}, 300);
+  __overviewMap.on('zoomend', function() {{
+    if (__mode !== MODE_OVERVIEW) return;
+    var center = __overviewMap.getCenter();
+    var nearest = __nearestCity(center.lng, center.lat);
+    if (!nearest) return;
+        // Find the nearest city first, then compare with that city's own `switch_zoom`.
+    var threshold = (nearest.switch_zoom != null ? nearest.switch_zoom : OVERVIEW_ZOOM_THRESHOLD + 1) - 1, zoom = __overviewMap.getZoom(), clicked = __flyingTo === nearest.key; __flyingTo = null;
+    if (zoom <= threshold) return;
+    if (!clicked && !__overviewMap.getBounds().contains(nearest.center) && Math.hypot((nearest.center[0] - center.lng) * Math.cos(center.lat * Math.PI / 180), nearest.center[1] - center.lat) > 1) return;   // no city near: the globe stays
+    __handOver = clicked ? null : {{key: nearest.key, center: [center.lng, center.lat], zoom: zoom}};   // zoomed in by hand: the city's map goes on from the same view
+    switchToCity(nearest.key);
+  }});
+  return __overviewMap;
+}}
+
+// The overview shows only the Ranking tab: the other tabs read one place's per-cell data
+// (`window.__statsData`). Entering the overview hides them; switching to a city shows them again.
+function __updateStatsTabVisibility() {{
+  var overview = __mode === MODE_OVERVIEW;
+  ['statsButton', 'statsPanel'].forEach(function(id) {{ var el = document.getElementById(id); if (el) el.style.visibility = overview ? '' : 'hidden'; }});   // a city's own page carries its full stats panel: the globe page's (ranking, scoring) belongs to the overview
+  document.querySelectorAll('.statsTabBtn').forEach(function(btn) {{
+    if (btn.dataset.tab === 'ranking') return;
+    if (btn.dataset.tab === 'scoring_all' || btn.dataset.tab === 'scenarios_all') {{ btn.style.display = overview ? '' : 'none'; return; }}
+    btn.style.display = overview ? 'none' : '';
+  }});
+  if (overview) {{
+    var rankBtn = document.querySelector('.statsTabBtn[data-tab="ranking"]');
+    if (rankBtn && !rankBtn.classList.contains('active')) rankBtn.click();
+  }}
+}}
+
+function switchToCity(key) {{
+  __mode = MODE_CITY;
+  document.getElementById('overviewMap').style.display = 'none';
+  document.getElementById('cityIframe').style.display = 'block';
+  selectCity(key);
+  updateCitySelectorLabel();
+  try {{ injectCitySelector(); }} catch (e) {{}}
+  __updateStatsTabVisibility();
+}}
+
+function switchToOverview(fromLngLat, fromCity) {{
+  __mode = MODE_OVERVIEW;
+  document.getElementById('cityIframe').style.display = 'none';
+  var ov = ensureOverviewMap();
+  document.getElementById('overviewMap').style.display = 'block';
+  ov.resize();
+  updateCitySelectorLabel();
+  document.getElementById('citySelectorBar').style.display = 'block';
+    // Land just below the left city's `switch_zoom`; without `fromCity` (page load) use the flat threshold.
+  var landingZoom = (fromCity && fromCity.overview_exit_zoom != null) ? fromCity.overview_exit_zoom : OVERVIEW_ZOOM_THRESHOLD - 1;
+  if (fromLngLat) ov.jumpTo({{center: fromLngLat, zoom: landingZoom}});
+  __updateStatsTabVisibility();
+}}
+
+// Zooming OUT past the threshold INSIDE the currently-shown city's own map
+// auto-drops back to the overview -- the other half of the same request.
+// `iframe.contentWindow.__mainMap` (see `geohierarchy.maps.maplibre.render`,
+// which exposes it on `window` for exactly this) only exists once that
+// city's MapLibre instance has finished constructing, so this polls (same
+// pattern `injectCitySelector`'s own `setInterval` already uses for the
+// same same-origin-iframe-not-ready-yet problem) rather than relying on a
+// single 'load' event.
+var __flyingTo = null, __handOver = null;   // the city of a click on its marker; the view the globe was left at
+function __takeView() {{
+  var v = __handOver; if (!v) return;
+  if (__mode !== MODE_CITY || currentKey !== v.key) {{ __handOver = null; return; }}
+  try {{
+    var frame = document.getElementById('cityIframe'), win = frame.contentWindow, m = win && win.__mainMap;
+    if (m && m.jumpTo && win.location.pathname.indexOf('/' + v.key + '/') >= 0) {{ __handOver = null; m.jumpTo({{center: v.center, zoom: v.zoom}}); }}
+  }} catch (e) {{ __handOver = null; }}
+}}
+setInterval(__takeView, 60);
+function __pollCityZoom() {{
+  if (__mode !== MODE_CITY) return;
+  try {{
+    var win = document.getElementById('cityIframe').contentWindow;
+    var m = win && win.__mainMap;
+    if (!m) return;
+    // One listener per (iframe document, not per poll tick) -- `_wiredFor`
+    // is stamped with `currentKey` so a city switch (a real iframe
+    // navigation, a new `window`/map instance) re-wires automatically
+    // without ever double-attaching to the same still-live map.
+    if (m.__combinedWiredFor !== currentKey) {{
+      m.__combinedWiredFor = currentKey;
+      m.on('zoomend', function() {{
+        if (__mode !== MODE_CITY) return;
+                // Exit at this city's own `switch_zoom`, so entering and leaving match.
+        var thisCity = CITIES.find(function(cc) {{ return cc.key === currentKey; }});
+        var exitZoom = (thisCity && thisCity.overview_exit_zoom != null) ? thisCity.overview_exit_zoom : OVERVIEW_ZOOM_THRESHOLD;
+        if (m.getZoom() <= exitZoom) {{
+          var c = m.getCenter();
+          switchToOverview([c.lng, c.lat], thisCity);
+        }}
+      }});
+    }}
+  }} catch (e) {{}}
+}}
+setInterval(__pollCityZoom, 800);
+
+function renderDropdown() {{
+  var html = '';
+  for (var i = 0; i < CITIES.length; i++) {{
+    var c = CITIES[i];
+    var cls = 'opt' + (c.key === currentKey ? ' active' : '');
+    html += '<div class="' + cls + '" data-key="' + c.key + '">' + c.display_name + '</div>';
+  }}
+  document.getElementById('cityDropdown').innerHTML = html;
+  var opts = document.querySelectorAll('#cityDropdown .opt');
+  for (var j = 0; j < opts.length; j++) {{
+    opts[j].addEventListener('click', function(ev) {{ switchToCity(ev.currentTarget.getAttribute('data-key')); }});
+  }}
+}}
+
+document.addEventListener('click', function() {{
+  document.getElementById('cityDropdown').classList.remove('open');
+}});
+
+function currentCityLabel() {{
+  for (var i = 0; i < CITIES.length; i++) if (CITIES[i].key === currentKey) return CITIES[i].display_name;
+  return currentKey;
+}}
+
+// -- City selector: merged into the iframed city's own #top-center-bar --
+//
+// A real `<select id="clCitySelectorInline">`, one `<option>` per CITIES
+// entry, is prepended as the FIRST child of the iframed page's
+// `#top-center-bar` (a real DOM node living in the IFRAME's own document --
+// same-origin, so this is plain cross-frame DOM access, no postMessage
+// needed) -- immediately LEFT of `#topBarScenarioSelect` (the scenario
+// dropdown), styled identically to it (transparent, borderless, same font)
+// so it reads as one more segment of that SAME bar -- "[City v] | [Scenario
+// v] | Access: 0.62 ..." -- not a second box next to it. A thin divider
+// matching the bar's existing one (between the scenario select and the
+// access-score readout) is inserted right after it. Picking an option fires
+// `selectCity()` directly -- a real interactive control, not a static label.
+//
+// Falls back to the standalone `#citySelectorBar` top-center pill/
+// `#cityDropdown` overlay (this wrapper document's own, hidden once
+// injection succeeds) only if injection ever fails -- e.g. a city's
+// `map.html` genuinely has no `#top-center-bar`, or the iframe is
+// cross-origin (e.g. this page opened over `file://`, where
+// `iframe.contentDocument` throws).
+var CITY_SELECTOR_INLINE_ID = 'clCitySelectorInline';
+
+function injectCitySelector() {{
+  try {{
+    var idoc = document.getElementById('cityIframe').contentDocument;
+    if (!idoc) throw new Error('no iframe document');
+    var bar = idoc.getElementById('top-center-bar');
+    if (!bar) throw new Error('no top-center-bar in iframe');
+    var sel = idoc.getElementById(CITY_SELECTOR_INLINE_ID);
+    if (!sel) {{
+      sel = idoc.createElement('select');
+      sel.id = CITY_SELECTOR_INLINE_ID;
+      sel.style.cssText = 'border:none;background:transparent;font:600 12px sans-serif;' +
+        'color:#1a1a1a;padding:2px 4px;cursor:pointer;';
+      var divider = idoc.createElement('span');
+      divider.id = CITY_SELECTOR_INLINE_ID + 'Divider';
+      divider.style.cssText = 'width:1px;background:#ddd;align-self:stretch;margin:0 10px;';
+      bar.insertBefore(divider, bar.firstChild);
+      bar.insertBefore(sel, divider);
+      sel.addEventListener('change', function(ev) {{ selectCity(ev.target.value); }});
+    }}
+    var optsHtml = '';
+    for (var i = 0; i < CITIES.length; i++) {{
+      var c = CITIES[i];
+      optsHtml += '<option value="' + c.key + '"' + (c.key === currentKey ? ' selected' : '') + '>' +
+        c.display_name + '</option>';
+    }}
+    sel.innerHTML = optsHtml;
+    document.getElementById('citySelectorBar').style.display = 'none';
+    document.getElementById('cityDropdown').classList.remove('open');
+    return true;
+  }} catch (e) {{
+    // Fallback: standalone top-center pill, own click handler wired once.
+    var fallback = document.getElementById('citySelectorBar');
+    fallback.style.display = 'flex';
+    if (!fallback.__wired) {{
+      fallback.__wired = true;
+      fallback.addEventListener('click', function(ev) {{
+        ev.stopPropagation();
+        document.getElementById('cityDropdown').classList.toggle('open');
+      }});
+    }}
+    var dd = document.getElementById('cityDropdown');
+    dd.style.left = '50%'; dd.style.top = '54px'; dd.style.transform = 'translateX(-50%)';
+    return false;
+  }}
+}}
+
+function updateCitySelectorLabel() {{
+  document.getElementById('citySelectorLabel').textContent = (__mode === MODE_OVERVIEW) ? 'Select a city' : currentCityLabel();
+  try {{
+    var idoc = document.getElementById('cityIframe').contentDocument;
+    var sel = idoc && idoc.getElementById(CITY_SELECTOR_INLINE_ID);
+    if (sel) sel.value = currentKey;
+  }} catch (e) {{}}
+}}
+
+document.getElementById('cityIframe').addEventListener('load', function() {{
+  injectCitySelector();
+  __loadStatsDataForCity(currentKey);
+}});
+// `#top-center-bar` can be replaced wholesale without a navigation (e.g. its
+// own script re-rendering the bar) -- a light poll keeps the inline select
+// present without needing the iframe's own scripts to cooperate.
+setInterval(injectCitySelector, 800);
+injectCitySelector();
+updateCitySelectorLabel();
+
+// -- Per-place stats data, feeding the unified stats panel's Distribution/
+// Regression/ANOVA/Discretization tabs (`_stats_panel_js`, embedded via the
+// STATS_PANEL placeholder above). Its "Place rank" tab needs no per-place data
+// (it fetches every city's own stats_data.json itself, cross-city); the
+// other tabs read `window.__statsData` directly, which this keeps pointed
+// at whichever place is currently selected.
+var __statsDataCache = {{}}; // key -> fetched payload (or false on failure)
+
+// The Regression/ANOVA field lists are rebuilt in JS from the keys of the current city's
+// `window.__statsData`, because cities carry different relative columns. Mirrors
+// `is_relative_field`/`relative_fields`/`absolute_fields` in `transitlos/map/build.py`.
+var __RELATIVE_MARKERS = [
+  'share', 'rate', 'ratio', 'density', 'pct', 'percent',
+  'median', 'mean', 'avg', 'average', 'index', 'score',
+  'per_capita', 'per_km', 'per_ha', 'per_1000', '_per_'
+];
+function __isRelativeFieldKey(key) {{
+  var name = String(key).toLowerCase();
+  for (var i = 0; i < __RELATIVE_MARKERS.length; i++) {{
+    if (name.indexOf(__RELATIVE_MARKERS[i]) !== -1) return true;
+  }}
+  return false;
+}}
+// Keys present in every `stats_data.json` payload that are never real
+// regression/ANOVA/distribution variables -- `level_of_service` is the FIXED
+// y-axis every tab already correlates against (excluded the same way
+// `_stats_field_candidates`'s `extra_exclude=["level_of_service"]` excludes it
+// server-side), `h3_cell` is a join key for the scenario editor's recomputed
+// overlay (see `getStatsData` in `_stats_panel_js`), not a field.
+var __STATS_NON_FIELD_KEYS = {{level_of_service: 1, h3_cell: 1}};
+function __rebuildOptionsFromKeys(selectEl, keys, preserveSelection) {{
+  if (!selectEl) return;
+  var prevValue = selectEl.value;
+  var html = '';
+  keys.forEach(function(k) {{ html += '<option value="' + k + '">' + __fieldLabel(k) + '</option>'; }});
+  selectEl.innerHTML = html;
+  if (preserveSelection && keys.indexOf(prevValue) !== -1) selectEl.value = prevValue;
+  else if (keys.length) selectEl.value = keys[0];
+}}
+// Rebuilds every field-vocabulary-driven control (`#regFieldSelect` +
+// `__anovaFields`'s Regression/ANOVA options, `#distMainSelect`/
+// `#distOverlaySelect`'s Distribution options) from whichever keys `data`
+// actually carries for the city just loaded. Run from `__loadStatsDataForCity`
+// right after `window.__statsData` is reassigned, before the active tab
+// re-renders.
+function __rebuildStatsFieldSelectors(data) {{
+    // `data` is the whole payload ({{metro: {{col: [...]}}, core: ...}}): the columns are under the active
+    // area ('metro' by default).
+  var areaData = (data && data[window.__statsArea]) || (data && data.metro) || {{}};
+  var keys = Object.keys(areaData).filter(function(k) {{
+    if (__STATS_NON_FIELD_KEYS[k]) return false;
+    var d = Object.getOwnPropertyDescriptor(areaData, k);
+    return (d && d.get) || Array.isArray(areaData[k]);   // a column not read yet is a getter: it is a column, and reading it here would fetch every column file
+  }});
+  var relFields = keys.filter(__isRelativeFieldKey);
+  var absFields = keys.filter(function(k) {{ return !__isRelativeFieldKey(k); }});
+  if (!relFields.length) relFields = keys.indexOf('pop_density') !== -1 ? ['pop_density'] : [];
+    // `__anovaFields` is local to `_stats_panel_js`'s closure; `window.__setRegressionFields` is its hook
+    // and also updates the `#regFieldSelect` options.
+  if (window.__setRegressionFields) window.__setRegressionFields(relFields);
+  __rebuildOptionsFromKeys(document.getElementById('distMainSelect'), absFields, true);
+  var overlaySel = document.getElementById('distOverlaySelect');
+  if (overlaySel) {{
+    var prevOverlay = overlaySel.value;
+    var overlayHtml = '<option value="none" selected>None</option>';
+    absFields.forEach(function(k) {{ overlayHtml += '<option value="' + k + '">' + __fieldLabel(k) + '</option>'; }});
+    overlaySel.innerHTML = overlayHtml;
+    if (absFields.indexOf(prevOverlay) !== -1) overlaySel.value = prevOverlay;
+  }}
+  if (window.__columnMetaBase) __applyRegDefault();
+}}
+
+// -- Metadata tab --
+// No GeoDataFrame at build time here, so total/average/share are computed in JS from `window.__statsData`.
+// Source, level and description are left blank (they come from pyCensus, Python only).
+//
+// `__ABS_TO_REL`: build.py's `_POPUP_ABS_TO_REL`, imported so popup and tab pair totals and shares alike.
+var __ABS_TO_REL = {abs_to_rel_json};
+
+function __weightedAvg(values, weights) {{
+  var wSum = 0, wvSum = 0, plainSum = 0, n = 0;
+  for (var i = 0; i < values.length; i++) {{
+    var v = values[i];
+    if (v == null || isNaN(v)) continue;
+    n++;
+    plainSum += v;
+    var w = (weights && weights[i] != null && !isNaN(weights[i])) ? weights[i] : 0;
+    wSum += w;
+    wvSum += v * w;
+  }}
+  if (n === 0) return null;
+  return {{sum: plainSum, avg: wSum > 0 ? (wvSum / wSum) : (plainSum / n), n: n}};
+}}
+
+function __renderMetadataTab() {{
+  var body = document.getElementById('metadataTabBody');
+  if (!body) return;
+  var area = ['core', 'official', 'municipality'].indexOf(window.__statsArea) >= 0 ? window.__statsArea : 'metro';
+  var data = (window.__statsData && window.__statsData[area]) || (window.__statsData && window.__statsData.metro) || {{}};
+  var keys = Object.keys(data).filter(function(k) {{
+    return !__STATS_NON_FIELD_KEYS[k] && Array.isArray(data[k]);
+  }});
+  var weights = data.population || null;
+  var consumedShare = {{}};
+  keys.forEach(function(k) {{
+    var relKey = __ABS_TO_REL[k];
+    if (relKey && keys.indexOf(relKey) !== -1) consumedShare[relKey] = true;
+  }});
+  var rows = '';
+  keys.forEach(function(k) {{
+    if (consumedShare[k]) return; // shown as a share on its numerator's row instead
+    var stat = __weightedAvg(data[k], weights);
+    if (!stat) return;
+    var isRel = __isRelativeFieldKey(k);
+    var totalStr = isRel ? '' : stat.sum.toLocaleString(undefined, {{maximumFractionDigits: 0}});
+    var avgStr = stat.avg.toLocaleString(undefined, {{maximumFractionDigits: 2}});
+    var shareStr = '';
+    var relKey = __ABS_TO_REL[k];
+    if (relKey && keys.indexOf(relKey) !== -1) {{
+      var relStat = __weightedAvg(data[relKey], weights);
+      if (relStat) shareStr = (relStat.avg * 100).toFixed(1) + '%';
+    }}
+    // Mirrors `field_unit_suffix` in transitlos/map/build.py exactly (a
+    // "mean"/"median"/"score" relative field -- e.g. `educationMeanGrade`
+    // -- isn't a 0..1 share, so it gets no unit at all, not a wrong "%").
+    var kLower = k.toLowerCase();
+    var unitStr = '';
+    if (kLower.indexOf('density') !== -1) unitStr = 'pop/km²';
+    else if (['share', 'rate', 'pct', 'percent', 'ratio'].some(function(m) {{ return kLower.indexOf(m) !== -1; }})) unitStr = '%';
+    else if (!isRel) unitStr = 'count';
+    var meta = ((window.__cityMetadata || {{}})[currentKey] || {{}})[k] || null;
+    var esc = function(t) {{ return (t == null || t === '') ? '--' : String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }};
+    if (meta && meta.share != null && !shareStr) shareStr = Number(meta.share).toFixed(1) + '%';
+    rows += '<tr style="border-top:1px solid #eee;">' +
+      '<td style="font-weight:600;">' + __fieldLabel(k) + '</td>' +
+      '<td>' + esc(meta && meta.original_name) + '</td>' +
+      '<td>' + esc(meta && meta.source) + '</td>' +
+      '<td>' + esc(meta && meta.country) + '</td>' +
+      '<td style="text-align:right;">' + totalStr + '</td>' +
+      '<td style="text-align:right;">' + avgStr + '</td>' +
+      '<td style="text-align:right;">' + shareStr + '</td>' +
+      '<td>' + esc(meta && meta.share_column) + '</td>' +
+      '<td>' + ((meta && meta.unit) || unitStr) + '</td>' +
+      '<td>' + (meta && meta.weight_column ? __fieldLabel(meta.weight_column) : weights ? __fieldLabel('population') : '(unweighted)') + '</td>' +
+      '<td>' + esc(meta && (meta.native_levels || []).join(', ')) + '</td>' +
+      '<td>' + esc(meta && (meta.resampled_levels || []).join(', ')) + '</td>' +
+      '<td>' + esc(meta && meta.description) + '</td></tr>';
+  }});
+  body.innerHTML = rows || '<tr><td colspan="13" style="color:#888;">No data loaded for this place yet.</td></tr>';
+}}
+window.__renderMetadataTab = __renderMetadataTab;
+
+// Per-city metadata (`<city>/results/census_metadata.json`, one row per column: original name, source, levels,
+// description), keyed by the column name -- fills the Metadata tab.
+window.__cityMetadata = window.__cityMetadata || {{}};
+window.__cityMetaReady = window.__cityMetaReady || {{}};   // per city: done when its column names have arrived
+function __loadMetadataForCity(key) {{
+  if (key in window.__cityMetadata) {{ if (key === currentKey && window.__cityColMeta[key]) __applyColumnMeta(window.__cityColMeta[key]); return; }}
+  window.__cityMetadata[key] = null;
+  var c = null;
+  for (var i = 0; i < CITIES.length; i++) if (CITIES[i].key === key) c = CITIES[i];
+  if (!c) return;
+  window.__cityMetaReady[key] = fetch(c.downloads_base_path + '/census_metadata.json')
+    .then(function(resp) {{ return resp.ok ? resp.json() : []; }})
+    .catch(function() {{ return []; }})
+    .then(function(rows) {{
+      var byCol = {{}};
+      (rows || []).forEach(function(r) {{ if (r && r.column) byCol[r.column] = r; }});
+      window.__cityMetadata[key] = byCol;
+      var meta = {{}};
+      (rows || []).forEach(function(r) {{ if (r && r.column) meta[r.column] = {{name: r.name || r.column, source: r.source || '', level: (r.native_levels || []).join(', ') || r.level || '', description: r.description || '', unit: r.unit || '', original: r.original_name || ''}}; }});
+      window.__cityColMeta[key] = meta;
+      if (key === currentKey) {{ __applyColumnMeta(meta); if (window.__renderMetadataTab) window.__renderMetadataTab(); }}   // the names first, then the table
+    }});
+}}
+
+// Nice column names, info buttons and the default regression column for the wrapper's own stats panel: filled from each city's census_metadata.json
+window.__cityColMeta = window.__cityColMeta || {{}};
+function __applyRegDefault() {{
+  var rs = document.getElementById('regFieldSelect');
+  if (!rs || rs.dataset.userSet) return;
+  var pick = ['population_density', 'pop_jobs_density', 'pop_density'].filter(function(x) {{ return Array.prototype.some.call(rs.options, function(o) {{ return o.value === x; }}); }})[0];
+  if (pick && rs.value !== pick) {{ rs.value = pick; rs.dispatchEvent(new Event('change', {{bubbles: true}})); }}
+}}
+document.addEventListener('change', function(e) {{ if (e.isTrusted && e.target && e.target.id === 'regFieldSelect') e.target.dataset.userSet = '1'; }}, true);
+function __applyColumnMeta(meta) {{
+  var base = window.__columnMetaBase || (window.__columnMetaBase = Object.assign({{}}, window.__columnMeta || {{}}));
+  window.__columnMeta = Object.assign({{}}, base, meta);
+  var labels = {{}};
+  Object.keys(meta).forEach(function(c) {{ labels[c] = meta[c].name; }});
+  window.__PY_FIELD_LABELS = labels;
+  if (!window.__fieldLabelOrig) window.__fieldLabelOrig = window.__fieldLabel;
+  window.__fieldLabel = function(k) {{ var m = (window.__columnMeta || {{}})[k]; return (m && m.name) ? m.name : window.__fieldLabelOrig(k); }};
+  window.__fieldLabelsFor = function(fields) {{ var o = {{}}; fields.forEach(function(f) {{ o[f] = window.__fieldLabel(f); }}); return o; }};
+  if (window.__statsData) __rebuildStatsFieldSelectors(window.__statsData);
+  __applyRegDefault();
+  __refreshActiveStatsTab();
+  if (window.__colInfoScan) setTimeout(window.__colInfoScan, 300);
+}}
+
+var __statsLoadChain = Promise.resolve(), __statsMeta = {{}};
+function __loadStatsDataForCity(key) {{
+  __loadMetadataForCity(key);
+  if (Object.prototype.hasOwnProperty.call(__statsDataCache, key)) {{
+    if (key === currentKey) {{
+      window.__statsData = __statsDataCache[key] || {{}};
+      var __m = __statsMeta[key]; if (__m) {{ window.__statsAreaFiles = __m.files; window.__statsBase = __m.base; }}
+      __rebuildStatsFieldSelectors(window.__statsData);
+      __refreshActiveStatsTab();
+    }}
+    return;
+  }}
+  var c = null;
+  for (var i = 0; i < CITIES.length; i++) if (CITIES[i].key === key) c = CITIES[i];
+  if (!c) return;
+  var base = c.downloads_base_path, bid = (document.querySelector('meta[name="build-id"]') || {{}}).content || '';
+  __statsLoadChain = __statsLoadChain.then(function() {{ return window.__cityMetaReady[key]; }}).then(function() {{ return new Promise(function(res) {{   // the place's page data (stats_data.js, a few MB: its census columns are separate files read when needed); one place at a time, the file sets a global
+    window.__statsData = {{}}; window.__statsAreaFiles = {{}}; window.__statsBase = base.replace(/results$/, '');
+    var sc = document.createElement('script'); sc.src = base + '/stats_data.js?v=' + bid;
+    sc.onload = function() {{
+      var files = window.__statsAreaFiles || {{}};
+      Object.keys(files).forEach(function(k) {{ files[k] = base + '/' + String(files[k]).replace(/^results\//, ''); }});
+      __statsMeta[key] = {{files: files, base: window.__statsBase}};
+      res(window.__statsData || {{}});
+    }};
+    sc.onerror = function() {{ res({{}}); }};
+    document.head.appendChild(sc);
+  }}); }}).then(function(data) {{   // the column names came first: no list shows raw names
+    __statsDataCache[key] = data;
+    if (key === currentKey) {{
+      window.__statsData = data || {{}};
+      __rebuildStatsFieldSelectors(window.__statsData);
+      __refreshActiveStatsTab();
+    }}
+  }});
+}}
+function __refreshActiveStatsTab() {{
+  var activeBtn = document.querySelector('.statsTabBtn.active');
+  if (activeBtn) activeBtn.click();
+}}
+
+// Test/automation hooks.
+window.__selectCity = selectCity;
+window.__cities = CITIES;
+window.__loadStatsDataForCity = __loadStatsDataForCity;
+
+renderDropdown();
+// Open on the all-cities overview; the iframe already holds the first city, so entering it is instant.
+if (!CITIES.some(function(c) {{ return new RegExp('/' + c.key + '/?(combined_map\\.html)?$').test(location.pathname); }})) switchToOverview(); else switchToCity(currentKey);   // an address with a city starts on that city, any other on the world map
+// The first data load runs from a `load` listener: `_stats_panel_js` defines
+// `window.__setRegressionFields` in its own earlier `load` listener, and a fast fetch could otherwise
+// resolve first and leave stale field options that break the charts.
+window.addEventListener('load', function() {{
+  __loadStatsDataForCity(currentKey);
+}});
+</script>
+</body>
+</html>

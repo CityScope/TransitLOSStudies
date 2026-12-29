@@ -1,46 +1,31 @@
-"""Regression test for the exact bug found and fixed 2026-08-19: `pipeline.py`'s
-hardcoded `*_KEEP_COLUMNS` sets (and the `prefix` string handed to
-`_join_polygon_stats`) silently going stale whenever pyCensus renames a
-source's column prefix or a feature name.
-
-Concretely, an earlier pyCensus schema-restructuring round renamed ACS's
-column prefix `acs_` -> `acs5_` and switched DHC/LODES from snake_case to
-camelCase feature names, but `pipeline.py`'s keep-column sets kept the old
-names. The loaders still succeeded and returned real data, but the
-column-name filter in `_join_polygon_stats` (`col.startswith(prefix) and col
-in keep_columns`) matched nothing -- so every census join silently returned
-zero columns, with no exception and no warning.
-
-This test asserts every name in each `*_KEEP_COLUMNS` set is actually
-producible by the corresponding pyCensus schema (`ColumnSchema.prefixed()`
-over its `.columns`), so a future pyCensus rename that isn't mirrored here
-fails loudly in CI instead of silently degrading a live census join to zero
-columns.
+"""Every name of the pipeline's `*_KEEP_COLUMNS` sets is produced by the pyCensus schema: a renamed column would otherwise drop silently from the census join.
 """
 
 from studytools import pipeline as P
 
-from pycensus.census.countries.usa.acs5.schema import SCHEMA as ACS5_SCHEMA
-from pycensus.census.countries.usa.dhc.schema import SCHEMA as DHC_SCHEMA
-from pycensus.census.countries.usa.lodes_wac.schema import SCHEMA as LODES_WAC_SCHEMA
-from pycensus.census.countries.germany.ba.schema import SCHEMA as GERMANY_BA_SCHEMA
-from pycensus.census.countries.mexico.inegi.schema import SCHEMA as INEGI_SCHEMA
-from pycensus.census.countries.euskadi.eustat.schema import SCHEMA as EUSKADI_SCHEMA
-from pycensus.census.countries.spain.ine.schema import SCHEMA as SPAIN_SCHEMA
-from pycensus.census.countries.spain.censo2021.schema import SCHEMA as SPAIN_CENSO2021_SCHEMA
-from pycensus.census.countries.israel.cbs.schema import SCHEMA as ISRAEL_SCHEMA
-from pycensus.census.countries.taiwan.moi.schema import SCHEMA as TAIWAN_MOI_SCHEMA
-from pycensus.census.countries.chile.ine.schema import SCHEMA as CHILE_INE_SCHEMA
-from pycensus.census.countries.chile.casen.schema import SCHEMA as CHILE_CASEN_SCHEMA
-from pycensus.census.countries.canada.statcan.schema import SCHEMA as CANADA_SCHEMA
-from pycensus.census.countries.andorra.estadisticaad.schema import SCHEMA as ANDORRA_SCHEMA
+from pycensus.clients.us_census.acs5.schema import SCHEMA as ACS5_SCHEMA
+from pycensus.clients.us_census.dhc.schema import SCHEMA as DHC_SCHEMA
+from pycensus.economy.employment.regions.usa.lodes_wac.schema import SCHEMA as LODES_WAC_SCHEMA
+from pycensus.economy.employment.regions.germany.ba.schema import SCHEMA as GERMANY_BA_SCHEMA
+from pycensus.clients.inegi.inegi.schema import SCHEMA as INEGI_SCHEMA
+from pycensus.clients.eustat.eustat.schema import SCHEMA as EUSKADI_SCHEMA
+from pycensus.clients.ine.ine.schema import SCHEMA as SPAIN_SCHEMA
+from pycensus.clients.ine.censo2021.schema import SCHEMA as SPAIN_CENSO2021_SCHEMA
+from pycensus.clients.cbs.cbs.schema import SCHEMA as ISRAEL_SCHEMA
+from pycensus.clients.moi.moi.schema import SCHEMA as TAIWAN_MOI_SCHEMA
+from pycensus.clients.ine_chile.ine.schema import SCHEMA as CHILE_INE_SCHEMA
+from pycensus.economy.poverty.regions.chile.casen.schema import SCHEMA as CHILE_CASEN_SCHEMA
+from pycensus.clients.statcan.statcan.schema import SCHEMA as CANADA_SCHEMA
+from pycensus.clients.estadisticaad.estadisticaad.schema import SCHEMA as ANDORRA_SCHEMA
 
 
 def _all_prefixed_columns(schema) -> set[str]:
+    """All column names of a schema."""
     return {schema.prefixed(name) for name in schema.columns}
 
 
 def test_acs_keep_columns_match_current_acs5_schema():
+    """ACS names exist in the schema."""
     valid = _all_prefixed_columns(ACS5_SCHEMA)
     stale = P.ACS_KEEP_COLUMNS - valid
     assert not stale, (
@@ -50,6 +35,7 @@ def test_acs_keep_columns_match_current_acs5_schema():
 
 
 def test_dhc_keep_columns_match_current_dhc_schema():
+    """DHC names exist in the schema."""
     valid = _all_prefixed_columns(DHC_SCHEMA)
     stale = P.DHC_KEEP_COLUMNS - valid
     assert not stale, (
@@ -59,6 +45,7 @@ def test_dhc_keep_columns_match_current_dhc_schema():
 
 
 def test_lodes_keep_columns_match_current_lodes_wac_schema():
+    """LODES names exist in the schema."""
     valid = _all_prefixed_columns(LODES_WAC_SCHEMA)
     stale = P.LODES_KEEP_COLUMNS - valid
     assert not stale, (
@@ -68,6 +55,7 @@ def test_lodes_keep_columns_match_current_lodes_wac_schema():
 
 
 def test_germany_ba_keep_columns_match_current_ba_schema():
+    """GERMANY_BA names exist in the schema."""
     valid = _all_prefixed_columns(GERMANY_BA_SCHEMA)
     stale = P.GERMANY_BA_KEEP_COLUMNS - valid
     assert not stale, (
@@ -77,6 +65,7 @@ def test_germany_ba_keep_columns_match_current_ba_schema():
 
 
 def test_inegi_keep_columns_match_current_inegi_schema():
+    """INEGI names exist in the schema."""
     valid = _all_prefixed_columns(INEGI_SCHEMA)
     stale = P.INEGI_KEEP_COLUMNS - valid
     assert not stale, (
@@ -86,6 +75,7 @@ def test_inegi_keep_columns_match_current_inegi_schema():
 
 
 def test_euskadi_keep_columns_match_current_euskadi_schema():
+    """EUSKADI names exist in the schema."""
     valid = _all_prefixed_columns(EUSKADI_SCHEMA)
     stale = P.EUSKADI_KEEP_COLUMNS - valid
     assert not stale, (
@@ -95,18 +85,8 @@ def test_euskadi_keep_columns_match_current_euskadi_schema():
 
 
 def test_spain_keep_columns_match_current_spain_schemas():
-    """SPAIN_KEEP_COLUMNS covers columns from TWO real sources merged by
-    `_spain_census_loader` -- `spain.ine` (Padron population) and
-    `spain.censo2021` (SDC21 education/employment/migration/households).
-    Both sources' outputs are canonicalized to bare `global_schema.json`
-    names by `pycensus.canonical.apply_canonical_names`, but
-    `_join_polygon_stats` reconstructs the `"ine_"`-prefixed form as this
-    set's naming convention regardless of which source actually produced a
-    column (see `pipeline.py`'s `SPAIN_KEEP_COLUMNS` comment) -- so here
-    that reconstruction is mirrored: every bare name from EITHER schema is
-    valid once `"ine_"`-prefixed.
-    """
-    # censo2021 columns are also kept under their own source prefix (every local census column of every source is kept)
+    """Spain merges `ine` and `censo2021`; any name of either is valid with the `ine_` prefix."""
+    # censo2021 columns are also kept under their own prefix
     valid = {f"ine_{name}" for name in SPAIN_SCHEMA.columns} | {
         f"{pre}{name}" for name in SPAIN_CENSO2021_SCHEMA.columns for pre in ("ine_", "censo2021_")
     }
@@ -119,6 +99,7 @@ def test_spain_keep_columns_match_current_spain_schemas():
 
 
 def test_israel_keep_columns_match_current_israel_cbs_schema():
+    """ISRAEL names exist in the schema."""
     valid = _all_prefixed_columns(ISRAEL_SCHEMA)
     stale = P.ISRAEL_KEEP_COLUMNS - valid
     assert not stale, (
@@ -128,10 +109,7 @@ def test_israel_keep_columns_match_current_israel_cbs_schema():
 
 
 def test_taiwan_keep_columns_match_current_moi_schema():
-    """Covers the 2026-08-23 age-bracket addition (under18Population/
-    adultPopulation/over65Population/medianAge, computed from MOI RIS
-    ODRP014's real single-year age columns -- see
-    pycensus.census.countries.taiwan.moi.loader._add_derived_age_columns)."""
+    """Age brackets from MOI RIS ODRP014."""
     valid = _all_prefixed_columns(TAIWAN_MOI_SCHEMA)
     stale = P.TAIWAN_KEEP_COLUMNS - valid
     assert not stale, (
@@ -141,6 +119,7 @@ def test_taiwan_keep_columns_match_current_moi_schema():
 
 
 def test_chile_ine_keep_columns_match_current_ine_schema():
+    """Chile INE names exist in the schema."""
     valid = _all_prefixed_columns(CHILE_INE_SCHEMA)
     stale = P.CHILE_KEEP_COLUMNS - valid
     assert not stale, (
@@ -150,10 +129,7 @@ def test_chile_ine_keep_columns_match_current_ine_schema():
 
 
 def test_chile_casen_keep_columns_match_current_casen_schema():
-    """Covers the 2026-08-23 Casen SAE comunal poverty addition
-    (povertyRate/povertyRateMultidimensional, real Ministerio de Desarrollo
-    Social bulk .xlsx download, distinct from INE's Censo 2017 DPA source
-    above -- see pycensus.census.countries.chile.casen.api module docstring)."""
+    """Casen SAE communal poverty."""
     valid = _all_prefixed_columns(CHILE_CASEN_SCHEMA)
     stale = P.CHILE_CASEN_KEEP_COLUMNS - valid
     assert not stale, (
@@ -163,9 +139,7 @@ def test_chile_casen_keep_columns_match_current_casen_schema():
 
 
 def test_canada_keep_columns_match_current_statcan_schema():
-    """Covers the 2026-08-23 household size/income/education/tenure/commute-mode
-    addition (catalogue 98-401-X2021006, dissemination-area level, Ontario
-    only)."""
+    """Census 98-401-X2021006, dissemination areas, Ontario."""
     valid = _all_prefixed_columns(CANADA_SCHEMA)
     stale = P.CANADA_KEEP_COLUMNS - valid
     assert not stale, (
@@ -175,11 +149,7 @@ def test_canada_keep_columns_match_current_statcan_schema():
 
 
 def test_acs_interpolated_keep_columns_match_current_acs5_schema():
-    """`ACS_INTERPOLATED_KEEP_COLUMNS` names `<acs5_field>_interpolated` for
-    every field in `ACS_COUNT_FIELDS_FOR_INTERPOLATION` -- guard against the
-    same staleness this file's other tests guard against, one level removed
-    (strip the `_interpolated` suffix, then check the base name is real).
-    """
+    """`<acs5_field>_interpolated` names have a real base field."""
     valid = _all_prefixed_columns(ACS5_SCHEMA)
     bases = {c.removesuffix("_interpolated") for c in P.ACS_INTERPOLATED_KEEP_COLUMNS}
     stale = bases - valid
@@ -191,9 +161,7 @@ def test_acs_interpolated_keep_columns_match_current_acs5_schema():
 
 
 def test_andorra_keep_columns_match_current_estadisticaad_schema():
-    """Covers the 2026-08-23 foreignBornPopulation addition (real,
-    parish-level, sourced from the Departament d'Estadistica's PDF bulletin
-    )."""
+    """foreignBornPopulation by parish."""
     valid = _all_prefixed_columns(ANDORRA_SCHEMA)
     stale = P.ANDORRA_KEEP_COLUMNS - valid
     assert not stale, (
@@ -203,14 +171,7 @@ def test_andorra_keep_columns_match_current_estadisticaad_schema():
 
 
 def test_join_prefix_args_match_keep_columns_prefix():
-    """Every name in a *_KEEP_COLUMNS set must actually start with the
-    `prefix` string `_join_polygon_stats` is called with for that source --
-    otherwise `col.startswith(prefix)` filters everything out before
-    `keep_columns` is even consulted (the second half of the original bug:
-    ACS_KEEP_COLUMNS was fixed but the call site still passed the stale
-    `"acs_"` prefix instead of `"acs5_"`, and LODES similarly passed
-    `"lodes_"` instead of `"lodes_wac_"`).
-    """
+    """Every kept name starts with the prefix its join is called with."""
     for keep_columns, prefix, label in [
         (P.ACS_KEEP_COLUMNS, "acs5_", "ACS"),
         (P.DHC_KEEP_COLUMNS, "dhc_", "DHC"),

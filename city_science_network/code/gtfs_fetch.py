@@ -1,67 +1,45 @@
-"""Fetch or rebuild each city's `gtfs/` inputs when they are not on disk yet.
+"""Fetch or rebuild each city's GTFS feeds, WorldPop raster and OSM extract when missing (used by `run_all.py`).
 
-`main.py` calls `ensure_gtfs(key)` before running a city. GTFS is gitignored (hundreds of MB to GBs),
-so on a fresh clone this downloads or builds it. API keys are read from the gitignored
-`api_keys.json` files (see pyGTFSHandler's `downloaders/utils/config.py`), never from the repo.
-
-Sources per city:
-  * Mobility Database ids listed in `gtfs_mdb_feeds.json` (boston, gipuzkoa, guadalajara, san_francisco, toronto)
-  * a zip committed in the repo (concepcion: no public download exists), gtfs.de (hamburg), Israel Ministry of Transport (beerseba)
-  * local builder scripts (andorra, shanghai -- the latter needs the CPTOND-2025 dataset from figshare)
-  * taipei: TDX bus feed needs a TDX account and cannot be fetched here -- must be copied manually.
-
-Re-downloading gives the CURRENT snapshot of each feed, not the exact files of the original run.
+Sources: Mobility Database ids (`gtfs_mdb_feeds.json`), agency URLs, gtfs.de, Israel MoT, and
+`additional_data/gtfs/` for the feeds nobody publishes (Andorra, Shanghai, Concepción) or that need an account (Taipei).
+API keys come from the user's `api_keys.json`. A download gives the current snapshot of a feed.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
-import re
-import shutil
-import subprocess
-import sys
 import zipfile
 from pathlib import Path
 
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent
+ADDITIONAL_DATA = ROOT / "additional_data"      # hand-made feeds and files a person downloaded
 MDB_FEEDS = Path(__file__).resolve().parent / "gtfs_mdb_feeds.json"
 
 URL_FEEDS = {
     "hamburg": ("latest", "https://download.gtfs.de/germany/free/latest.zip"),
     "beerseba": ("israel_mot", "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"),
 }
-# Official live feeds fetched IN ADDITION to the Mobility Database ids of a city: the archived copy of these in the Mobility
-# Database had already expired (SFMTA ended 2026-08-28, Renfe high-speed 2026-10-14), the agency's own URL serves the current one.
+# Agency URLs fetched besides the Mobility Database ids, whose archived copies expire.
 EXTRA_URL_FEEDS = {
     "san_francisco": [("sfmta_muni", "https://muni-gtfs.apps.sfmta.com/data/muni_gtfs-current.zip"),
-                      # operators of the metro area missing from the Mobility Database ids of the city (Marin, Tri-Valley, Union City, Altamont): live agency URL or the Mobility Database copy
+                      # Metro-area operators missing from the Mobility Database ids.
                       ("goldengate_transit", "https://realtime.goldengate.org/gtfsstatic/GTFSTransitData.zip"),
                       ("lavta_wheels", "https://storage.googleapis.com/storage/v1/b/mdb-latest/o/us-california-livermore-amador-valley-transit-authority-gtfs-64.zip?alt=media"),
                       ("union_city_transit", "https://storage.googleapis.com/storage/v1/b/mdb-latest/o/us-california-union-city-transit-gtfs-628.zip?alt=media"),
                       ("smart_rail", "https://storage.googleapis.com/storage/v1/b/mdb-latest/o/us-california-sonoma-marin-area-rail-transit-smart-gtfs-815.zip?alt=media"),
                       ("ace_rail", "https://storage.googleapis.com/storage/v1/b/mdb-latest/o/us-california-altamont-corridor-express-gtfs-1133.zip?alt=media"),
                      ],
-    # Euskotren from its own publication (Open Data Euskadi, the same file as the NAP's): the Mobility Database copy lagged behind the
-    # opening of the Donostia metro section (Kontxa-Zentroa, Amara, Bentaberri; lines T0 / T1) on 2026-11-21
+    # Euskotren from Open Data Euskadi: the Mobility Database copy lags.
     "gipuzkoa": [("renfe_alta_velocidad", "https://ssl.renfe.com/gtransit/Fichero_AV_LD/google_transit.zip"),
                  ("euskotren", "https://opendata.euskadi.eus/transport/moveuskadi/euskotren/gtfs_euskotren.zip")],
 }
-CPTOND_URL = "https://ndownloader.figshare.com/files/58153174"
-CPTOND_MD5 = "8b786408d8a9d4d16faa531f98cc9fc6"
-CPTOND_CITIES = ("shanghai", "suzhou", "wuxi", "changzhou", "nantong", "jiaxing", "huzhou", "ningbo", "zhoushan")
-BUILDERS = {
-    "andorra": ("ena_manual_reconstruction", ["andorra/sources/build_andorra_gtfs.py"]),
-    "shanghai": (
-        "shanghai_metro_area",
-        ["china/CPTOND-2025/code/build_shanghai_metro_area_gtfs.py", "--out", "shanghai/gtfs/shanghai_metro_area"],
-    ),
-}
+HAND_MADE = {"andorra": ("ena_manual_reconstruction",), "shanghai": ("shanghai_metro_area",), "concepcion": ("gran_concepcion",), "taipei": ("tdx_bus", "trtc_metro")}     # cities whose feeds are only in additional_data/gtfs
 
 
 def _norm(s: str) -> str:
+    """Feed name without hyphens, lower case."""
     return s.replace("-", "").lower()
 
 
@@ -71,6 +49,7 @@ def _has_feed(gtfs: Path, name: str) -> bool:
 
 
 def _download(url: str, dest: Path) -> None:
+    """Stream a URL to a file through a `.part` temporary."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     with requests.get(url, stream=True, timeout=120) as r:
@@ -82,6 +61,7 @@ def _download(url: str, dest: Path) -> None:
 
 
 def _fetch_url_zip(gtfs: Path, folder: str, url: str) -> None:
+    """Download a feed zip and extract it to `gtfs/<folder>/`."""
     zip_path = gtfs / f"{folder}.zip"
     print(f"[gtfs] downloading {url}", flush=True)
     _download(url, zip_path)
@@ -91,6 +71,7 @@ def _fetch_url_zip(gtfs: Path, folder: str, url: str) -> None:
 
 
 def _fetch_mdb(gtfs: Path, ids: list[str]) -> None:
+    """Download Mobility Database feeds by id."""
     from pyGTFSHandler.downloaders.mobility_database import MobilityDatabaseDownloader
 
     dl = MobilityDatabaseDownloader()
@@ -103,45 +84,16 @@ def _fetch_mdb(gtfs: Path, ids: list[str]) -> None:
     dl.download_feeds(feeds, str(gtfs), overwrite=False, unzip=True)
 
 
-def _fetch_archive(gtfs: Path, key: str) -> None:
-    """Unzip the feed committed under `<key>/gtfs_archive/` (outside `gtfs/`, which the pipeline scans)."""
-    for z in sorted((gtfs.parent / "gtfs_archive").glob("*.zip")):
-        with zipfile.ZipFile(z) as zf:
-            zf.extractall(gtfs)
+def restore_feeds(gtfs: Path) -> None:
+    """Put the feeds of `additional_data/gtfs/<city>/` in `<city>/gtfs/`.
 
-
-def _ensure_cptond() -> None:
-    dataset = ROOT / "china" / "CPTOND-2025" / "dataset"
-    if all((dataset / "bus" / "shapefiles" / c.capitalize()).is_dir() or (dataset / "bus" / "shapefiles" / c).is_dir()
-           for c in CPTOND_CITIES):
-        return
-    zip_path = ROOT / "china" / "CPTOND-2025.zip"
-    if not zip_path.is_file():
-        print("[gtfs] downloading CPTOND-2025 (2.2 GB) from figshare", flush=True)
-        _download(CPTOND_URL, zip_path)
-    md5 = hashlib.md5()
-    with open(zip_path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 22), b""):
-            md5.update(chunk)
-    if md5.hexdigest() != CPTOND_MD5:
-        raise RuntimeError(f"{zip_path} md5 mismatch (got {md5.hexdigest()}); delete it and retry")
-    wanted = re.compile(r"CPTOND-2025/dataset/(bus|metro)/shapefiles/(%s)/" % "|".join(CPTOND_CITIES), re.I)
-    with zipfile.ZipFile(zip_path) as z:
-        z.extractall(ROOT / "china", [n for n in z.namelist() if wanted.match(n)])
-
-
-def _run_builder(key: str) -> None:
-    if key == "shanghai":
-        _ensure_cptond()
-    _, cmd = BUILDERS[key]
-    subprocess.run([sys.executable, *cmd], cwd=ROOT, check=True)
-
-
-def restore_archives(gtfs: Path) -> None:
-    """Extract the feeds archived by `archive_feeds.py` (`<city>/gtfs_archive/<feed>.zip` or `<feed>.zip.001, .002, ...`) when `gtfs/<feed>/` is missing."""
-    arch = gtfs.parent / "gtfs_archive"
+    Folders are linked; archives (`<feed>.zip` or numbered parts) are extracted when `gtfs/<feed>/` is missing.
+    """
+    arch = ADDITIONAL_DATA / "gtfs" / gtfs.parent.name
     if not arch.is_dir():
         return
+    for d in sorted(p for p in arch.iterdir() if p.is_dir()):
+        link_tree(d, gtfs / d.name)
     names = {p.name.split(".zip")[0] for p in arch.iterdir() if ".zip" in p.name}
     for name in sorted(names):
         if (gtfs / name).is_dir() and any((gtfs / name).iterdir()):
@@ -157,15 +109,16 @@ def restore_archives(gtfs: Path) -> None:
             zpath = tmp
         elif not zpath.is_file():
             continue
-        if _is_flat_feed(zpath):
-            with zipfile.ZipFile(zpath) as zf:
-                zf.extractall(gtfs / name)
+        flat = _is_flat_feed(zpath)
+        with zipfile.ZipFile(zpath) as zf:      # a zip that holds the feed's folder is extracted next to it
+            zf.extractall(gtfs / name if flat else gtfs)
         if tmp is not None:
             tmp.unlink()
-        print(f"[gtfs] restored {gtfs.parent.name}/{name} from gtfs_archive", flush=True)
+        print(f"[gtfs] restored {gtfs.parent.name}/{name} from additional_data", flush=True)
 
 
 def _is_flat_feed(zpath: Path) -> bool:
+    """Whether the zip has the GTFS files at its root."""
     with zipfile.ZipFile(zpath) as zf:
         return any(n == "routes.txt" or n == "stops.txt" for n in zf.namelist())
 
@@ -174,25 +127,17 @@ def ensure_gtfs(key: str) -> bool:
     """Make sure `<key>/gtfs/` has its feeds; fetch/build whatever is missing. Returns False if the city can't run."""
     gtfs = ROOT / key / "gtfs"
     gtfs.mkdir(parents=True, exist_ok=True)
-    restore_archives(gtfs)
+    restore_feeds(gtfs)
     try:
-        if key in BUILDERS:
-            if not _has_feed(gtfs, BUILDERS[key][0]):
-                print(f"[gtfs] {key}: building feed", flush=True)
-                _run_builder(key)
+        if key in HAND_MADE:
+            missing = [f for f in HAND_MADE[key] if not _has_feed(gtfs, f)]
+            if missing:
+                print(f"[gtfs] {key}: {missing} not in {ADDITIONAL_DATA / 'gtfs' / key}; hand-made feeds, nobody publishes them", flush=True)
+                return False
         elif key in URL_FEEDS:
             folder, url = URL_FEEDS[key]
             if not _has_feed(gtfs, folder):
                 _fetch_url_zip(gtfs, folder, url)
-        elif key == "concepcion":
-            if not _has_feed(gtfs, "gran_concepcion"):
-                _fetch_archive(gtfs, key)
-        elif key == "taipei":
-            for folder in ("tdx_bus", "trtc_metro"):
-                if not _has_feed(gtfs, folder):
-                    print(f"[gtfs] taipei: {gtfs / folder} missing -- the TDX feeds need a TDX account; "
-                          "copy them over manually from the original machine", flush=True)
-                    return False
         else:
             ids = json.loads(MDB_FEEDS.read_text())[key]
             missing = [i for i in ids if not _has_feed(gtfs, i)]
@@ -202,16 +147,20 @@ def ensure_gtfs(key: str) -> bool:
             for folder, url in EXTRA_URL_FEEDS.get(key, []):
                 if not _has_feed(gtfs, folder):
                     _fetch_url_zip(gtfs, folder, url)
-    except Exception as exc:  # noqa: BLE001 -- report, let main.py skip this city
+    except Exception as exc:  # noqa: BLE001 -- run_all.py skips the city
         print(f"[gtfs] {key}: could not obtain GTFS: {exc!r}", flush=True)
         return False
     return True
 
 
-# ---- other shared inputs: WorldPop population raster and the OSM street extract of each city ----------------------------------
-from studytools.inputs import WORLDPOP_URL, fetch_file as _fetch_file  # noqa: E402  (shared with the other studies)
-#: Geofabrik path of every `CityConfig.pbf_filename` (the downloader would otherwise pick the smallest region covering the AOI, which for
-#: a hand-drawn polygon such as Andorra's can be all of Europe: 30+ GB).
+# WorldPop raster and OSM extract of each city.
+from studytools.cache import link_tree  # noqa: E402
+from studytools.cache import osm_dir  # noqa: E402
+from studytools.cache import resolve_cache_dir  # noqa: E402
+from studytools.cache import worldpop_dir  # noqa: E402
+from studytools.inputs import WORLDPOP_URL  # noqa: E402
+from studytools.inputs import fetch_file as _fetch_file  # noqa: E402
+#: Geofabrik path per `CityConfig.pbf_filename`: the automatic choice can be all of Europe.
 GEOFABRIK_PBF = {
     "us_massachusetts.osm.pbf": "north-america/us/massachusetts-latest.osm.pbf",
     "northern_california.osm.pbf": "north-america/us/california/norcal-latest.osm.pbf",
@@ -228,17 +177,17 @@ GEOFABRIK_PBF = {
 
 
 def ensure_inputs(key: str) -> bool:
-    """Make sure the city's WorldPop raster (`worldpop/`) and OSM extract (`streets/`) are on disk; False if one can't be fetched."""
+    """Make sure the city's WorldPop raster and OSM extract (in the shared study cache) are on disk; False if one can't be fetched."""
     from code.city_config import CITY_CONFIGS
 
     cfg = CITY_CONFIGS[key]
     try:
-        tif = ROOT / "worldpop" / cfg.worldpop_filename
+        tif = worldpop_dir(resolve_cache_dir()) / cfg.worldpop_filename
         if not tif.is_file():
             iso = cfg.worldpop_filename.split("_")[0]
             print(f"[inputs] {key}: downloading WorldPop raster {tif.name}", flush=True)
             _fetch_file(WORLDPOP_URL.format(ISO=iso.upper(), iso=iso), tif)
-        pbf = ROOT / "streets" / cfg.pbf_filename
+        pbf = osm_dir(resolve_cache_dir()) / cfg.pbf_filename
         if not pbf.is_file() and cfg.pbf_filename in GEOFABRIK_PBF:
             print(f"[inputs] {key}: downloading OSM extract {pbf.name}", flush=True)
             _fetch_file("https://download.geofabrik.de/" + GEOFABRIK_PBF[cfg.pbf_filename], pbf)

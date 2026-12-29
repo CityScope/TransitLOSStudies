@@ -1,13 +1,9 @@
-"""Automatic check for missing routes / frequencies of a city-science city (wrapper around `pyGTFSHandler.downloaders.utils.coverage_check`).
+"""Check a city's feeds for missing routes and frequencies (`pyGTFSHandler.downloaders.utils.coverage_check`).
 
-    python -m code.check_missing_transit guadalajara concepcion          # one or several cities; no argument = all eleven
-    python -m code.check_missing_transit shanghai --no-osm               # feeds only (no Overpass)
+    python -m code.check_missing_transit [city ...] [--no-osm] [--cache DIR]     # no city = all eleven
 
-For every city it checks the feeds in `<city>/gtfs/*` inside the official metro area (`<city>/metro_official.gpkg`):
-flagged routes (no service / 1-2 trips / metro-tram-rail-bus slower than plausible), OSM route relations absent from the feeds, OSM stations
-without a feed stop, OSM `interval` tags shorter than the feed headway, and the large low-score clusters of the last run
-(`<city>/results/downloads/h3_res7.parquet`) with the OSM context of each. Output: `<city>/checks/missing_transit.json`
-from the city's downloaded OSM extract (`streets/<pbf_filename>`, fetched from Geofabrik when missing; never Overpass) (a work list: see `pyGTFSHandler/docs/methodology/new_area_gtfs_agent_guide.md, section 7` for what to do with each finding).
+Writes `<city>/checks/missing_transit.json`, a work list; see section 7 of
+`pyGTFSHandler/docs/methodology/new_area_gtfs_agent_guide.md`.
 """
 from __future__ import annotations
 
@@ -20,6 +16,16 @@ CITIES = ["andorra", "beerseba", "boston", "concepcion", "gipuzkoa", "guadalajar
 
 
 def check_city(city: str, use_osm: bool = True, cache: str | None = None) -> dict:
+    """Coverage check of one city's feeds inside its official metro area.
+
+    Args:
+        city: City key.
+        use_osm: Also compare with the city's OSM extract (downloaded from Geofabrik if missing).
+        cache: Folder for the parsed OSM; None for no cache folder.
+
+    Returns:
+        The report of ``coverage_check.run_check``, plus ``underserved_clusters`` when a res-7 result file exists.
+    """
     from code.city_config import CITY_CONFIGS
     from code.gtfs_fetch import GEOFABRIK_PBF
     import geopandas as gpd
@@ -27,7 +33,8 @@ def check_city(city: str, use_osm: bool = True, cache: str | None = None) -> dic
     import numpy as np
     import pandas as pd
     from pyGTFSHandler.downloaders.utils import coverage_check as cc
-    from pyGTFSHandler.downloaders.utils.osm_extract import OsmData, download_extract
+    from pyGTFSHandler.downloaders.utils.osm_extract import OsmData
+    from pygeofeatures.osm import fetch_extract
 
     folder = ROOT / city
     feeds = sorted(p for p in (folder / "gtfs").iterdir() if (p / "routes.txt").is_file())
@@ -36,9 +43,12 @@ def check_city(city: str, use_osm: bool = True, cache: str | None = None) -> dic
     osm_pbf = None
     if use_osm:
         pbf_name = CITY_CONFIGS[city].pbf_filename
-        osm_pbf = ROOT / "streets" / pbf_name
+        from studytools.cache import osm_dir
+        from studytools.cache import resolve_cache_dir
+
+        osm_pbf = osm_dir(resolve_cache_dir()) / pbf_name
         if not osm_pbf.is_file():   # the same extract the street network uses
-            download_extract(GEOFABRIK_PBF[pbf_name], osm_pbf)
+            fetch_extract(GEOFABRIK_PBF[pbf_name], osm_pbf)
     rep = cc.run_check(feeds, (s, w, n, e), osm_pbf=osm_pbf, cache=cache)
     cells_file = folder / "results" / "downloads" / "h3_res7.parquet"
     if cells_file.is_file():
@@ -58,6 +68,7 @@ def check_city(city: str, use_osm: bool = True, cache: str | None = None) -> dic
 
 
 def main() -> int:
+    """Check the cities given on the command line and write their reports."""
     ap = argparse.ArgumentParser()
     ap.add_argument("cities", nargs="*")
     ap.add_argument("--no-osm", action="store_true")

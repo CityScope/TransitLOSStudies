@@ -1,11 +1,4 @@
-"""`equity_flag_thresholds` + `equity_flag_from_thresholds` must reproduce `equity_flag` exactly.
-
-Split out of `equity_flag` so a chunked pipeline can compute the five
-population-weighted-median scalars ONCE from a whole-city (but geometry-free,
-cheap) scan, then apply them independently per tile -- see
-`studytools.pipeline.build_h3_by_resolution_chunked`. This is the decomposition
-that path relies on for `equity_flag` to come out identical to the unchunked
-`build_h3_by_resolution`'s.
+"""`equity_flag_thresholds` + `equity_flag_from_thresholds` reproduce `equity_flag` (chunked pipeline: thresholds once, applied per tile).
 """
 
 import numpy as np
@@ -14,6 +7,7 @@ from studytools.stats import equity_flag, equity_flag_from_thresholds, equity_fl
 
 
 def test_thresholds_decomposition_matches_equity_flag_whole_city():
+    """Two steps equal one."""
     rng = np.random.default_rng(1)
     n = 500
     density = rng.exponential(scale=200, size=n)
@@ -30,7 +24,7 @@ def test_thresholds_decomposition_matches_equity_flag_whole_city():
 
 
 def test_thresholds_decomposition_matches_when_split_into_tiles():
-    """The whole point: computing thresholds globally then applying per-slice must equal the whole-city flag."""
+    """Global thresholds applied per slice equal the whole-city flags."""
     rng = np.random.default_rng(2)
     n = 400
     density = rng.exponential(scale=150, size=n)
@@ -40,7 +34,7 @@ def test_thresholds_decomposition_matches_when_split_into_tiles():
     expected = equity_flag(density, los, population)
     thresholds = equity_flag_thresholds(density, los, population)
 
-    # Split into 5 uneven "tiles" and apply the SAME global thresholds to each independently.
+    # 5 uneven tiles
     boundaries = [0, 37, 112, 240, 355, n]
     actual = np.empty(n, dtype=object)
     for i in range(len(boundaries) - 1):
@@ -51,6 +45,7 @@ def test_thresholds_decomposition_matches_when_split_into_tiles():
 
 
 def test_thresholds_none_for_tiny_input():
+    """Too few cells: no thresholds, no flags."""
     density = np.array([1.0, 2.0, np.nan])
     los = np.array([0.5, 0.6, 0.7])
     population = np.array([10.0, 20.0, 30.0])

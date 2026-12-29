@@ -1,12 +1,4 @@
-"""Correctness test: `build_h3_by_resolution_chunked` must match unchunked `build_h3_by_resolution`.
-
-The chunked path exists so a huge city (Shanghai) never has to materialize
-one full-city GeoDataFrame per map/stats resolution (see
-`build_h3_by_resolution_chunked`'s own docstring). Like
-`test_h3_resample_chunked.py`'s `_resample_h3_chunked` check, this is a pure
-partition + independent per-tile aggregation with no buffer/overlap concept,
-so the two paths' outputs must be *exactly* equal cell-for-cell (row order
-and file-vs-in-memory representation aside), not just close.
+"""`build_h3_by_resolution_chunked` gives exactly the cells and values of `build_h3_by_resolution`.
 """
 
 import geopandas as gpd
@@ -37,6 +29,7 @@ def _real_cells_across_multiple_tile_parents(tile_res=4, n_per_parent=8, n_paren
 
 
 def _synthetic_grid(cells):
+    """Random values on the cells."""
     rng = np.random.default_rng(0)
     n = len(cells)
     return pl.DataFrame(
@@ -50,11 +43,13 @@ def _synthetic_grid(cells):
 
 
 def _sorted_frame(gdf: gpd.GeoDataFrame, columns) -> gpd.GeoDataFrame:
+    """Columns sorted by cell."""
     return gdf.sort_values("h3_cell").reset_index(drop=True)[list(columns)]
 
 
 @pytest.mark.parametrize("max_workers", [1, 2])
 def test_chunked_matches_unchunked_for_every_resolution(tmp_path, max_workers):
+    """Equal values and geometry at every resolution."""
     base_res = 9
     tile_res = 4
     cells = _real_cells_across_multiple_tile_parents(tile_res=tile_res, base_res=base_res)
@@ -108,6 +103,7 @@ def test_chunked_matches_unchunked_for_every_resolution(tmp_path, max_workers):
 
 
 def pd_concat_gdf(paths):
+    """Concatenates the tile files."""
     import pandas as pd
 
     frames = [gpd.read_parquet(p) for p in paths]
@@ -115,6 +111,7 @@ def pd_concat_gdf(paths):
 
 
 def test_rejects_geodataframe_input(tmp_path):
+    """A GeoDataFrame raises."""
     params = StudyParams(chunked_h3_output=4)
     with pytest.raises(TypeError):
         build_h3_by_resolution_chunked(
@@ -123,10 +120,11 @@ def test_rejects_geodataframe_input(tmp_path):
 
 
 def test_rejects_tile_resolution_finer_than_a_target_resolution(tmp_path):
+    """Too fine tiles raise."""
     df = _synthetic_grid(_real_cells_across_multiple_tile_parents(tile_res=4, base_res=9))
     params = StudyParams(
         h3_resolution=9, stats_h3_resolution=7, map_h3_resolutions=(7, 9),
-        chunked_h3_output=8,  # finer than stats_h3_resolution=7 -- must be rejected
+        chunked_h3_output=8,  # finer than stats_h3_resolution=7: rejected
     )
     with pytest.raises(ValueError):
         build_h3_by_resolution_chunked(df, params, uses_census=False, output_dir=str(tmp_path))

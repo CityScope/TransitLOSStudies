@@ -1,14 +1,4 @@
-"""`_finish_pipeline_stages` must dispatch to the chunked h3-by-resolution path
-only when `StudyParams.chunked_h3_output` is set, and never change behavior
-for the (default) unchunked case.
-
-`_finish_pipeline_stages` itself is a large integration function (core/metro
-split, stats, map building, file writes) that isn't worth fully mocking here.
-Instead this pins down exactly the two things step 3 of the chunked-h3 wiring
-needs: (1) the dispatch itself picks the right function based on the flag,
-and (2) `_concat_gdf_parquets` (the shim that lets the chunked path's tile
-files feed the same downstream code the unchunked path already does)
-reassembles tile files into a GeoDataFrame identical to the unchunked one.
+"""`_finish_pipeline_stages` uses the chunked H3 path only with `chunked_h3_output`; `_concat_gdf_parquets` rebuilds its tiles.
 """
 
 import geopandas as gpd
@@ -17,6 +7,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 import pytest
+from conftest import patch_everywhere
 import shapely
 
 import studytools.pipeline as P
@@ -24,12 +15,11 @@ from studytools.params import StudyParams
 
 
 class _Abort(Exception):
-    """Raised right after the h3-by-resolution dispatch to short-circuit the
-    rest of `_finish_pipeline_stages` (core boundary resolution, stats, map
-    building) -- none of that is what this test is checking."""
+    """Stops `_finish_pipeline_stages` right after the dispatch."""
 
 
 def _synthetic_grid(n=40):
+    """Random H3 grid."""
     start = h3.latlng_to_cell(37.7749, -122.4194, 9)
     cells = list(h3.grid_disk(start, 3))[:n]
     rng = np.random.default_rng(0)
@@ -43,26 +33,30 @@ def _synthetic_grid(n=40):
 
 @pytest.mark.parametrize("chunked", [False, True])
 def test_finish_pipeline_stages_dispatches_on_chunked_h3_output_flag(monkeypatch, tmp_path, chunked):
+    """The flag picks the function."""
     calls = {"chunked": False, "unchunked": False}
 
     real_chunked = P.build_h3_by_resolution_chunked
     real_unchunked = P.build_h3_by_resolution
 
     def spy_chunked(*args, **kwargs):
+        """Records the chunked call."""
         calls["chunked"] = True
         return real_chunked(*args, **kwargs)
 
     def spy_unchunked(*args, **kwargs):
+        """Records the unchunked call."""
         calls["unchunked"] = True
         return real_unchunked(*args, **kwargs)
 
-    monkeypatch.setattr(P, "build_h3_by_resolution_chunked", spy_chunked)
-    monkeypatch.setattr(P, "build_h3_by_resolution", spy_unchunked)
+    patch_everywhere(monkeypatch, P, "build_h3_by_resolution_chunked", spy_chunked)
+    patch_everywhere(monkeypatch, P, "build_h3_by_resolution", spy_unchunked)
 
     def abort(*a, **k):
+        """Raises ``_Abort``."""
         raise _Abort()
 
-    monkeypatch.setattr(P, "resolve_core_boundary", abort)
+    patch_everywhere(monkeypatch, P, "resolve_core_boundary", abort)
 
     df = _synthetic_grid()
     params = StudyParams(
@@ -97,6 +91,7 @@ def test_finish_pipeline_stages_dispatches_on_chunked_h3_output_flag(monkeypatch
 
 
 def test_concat_gdf_parquets_matches_source(tmp_path):
+    """Concatenated tiles equal the source."""
     cells = list(h3.grid_disk(h3.latlng_to_cell(37.7749, -122.4194, 9), 2))
     rng = np.random.default_rng(1)
     n = len(cells)

@@ -1598,7 +1598,7 @@ wheels = [
 [[package]]
 name = "geohierarchy"
 version = "1.0.0"
-source = { git = "https://github.com/CityScope/geohierarchy.git#3929f4c564a188a4721089236ace52591cf093bb" }
+source = { git = "https://github.com/CityScope/geohierarchy.git#535b81a42075f4f6f5b00ce1cfa9c0c5889a292f" }
 dependencies = [
     { name = "branca" },
     { name = "fiona" },
@@ -3693,8 +3693,8 @@ wheels = [
 
 [[package]]
 name = "pycensus"
-version = "1.0.0"
-source = { git = "https://github.com/CityScope/pyCensus.git#9ebb5029a7098f79de3e21fe9c3246353e0ffb24" }
+version = "1.1.0"
+source = { git = "https://github.com/CityScope/pyCensus.git#3e39c0ae5daecab146092e7ed82161150492569b" }
 dependencies = [
     { name = "geohierarchy" },
     { name = "geopandas" },
@@ -3704,7 +3704,6 @@ dependencies = [
     { name = "openpyxl" },
     { name = "pandas" },
     { name = "pdfplumber" },
-    { name = "platformdirs" },
     { name = "polars" },
     { name = "py7zr" },
     { name = "pyarrow" },
@@ -3829,7 +3828,7 @@ wheels = [
 [[package]]
 name = "pygtfshandler"
 version = "1.0.0"
-source = { git = "https://github.com/CityScope/pyGTFSHandler.git#6d0433509a4380fb8a68f27702d95d74c407c7c8" }
+source = { git = "https://github.com/CityScope/pyGTFSHandler.git#a43b6a53835e6896080fac19015265247df47b83" }
 dependencies = [
     { name = "geohierarchy" },
     { name = "geopandas" },
@@ -4957,7 +4956,7 @@ wheels = [
 [[package]]
 name = "transitlos"
 version = "1.0.0"
-source = { git = "https://github.com/CityScope/transitLOS.git#d279f8a55606939ec29aecce566d5c2b3dd05710" }
+source = { git = "https://github.com/CityScope/transitLOS.git#f80aea6982ac976897c5ec1c40828b4fddea418c" }
 dependencies = [
     { name = "geohierarchy" },
     { name = "geopandas" },
@@ -5019,7 +5018,7 @@ wheels = [
 [[package]]
 name = "urbanaccessanalyzer"
 version = "1.0.0"
-source = { git = "https://github.com/CityScope/UrbanAccessAnalyzer.git#aa8753b6bdab047b407ca6322237acb13db87368" }
+source = { git = "https://github.com/CityScope/UrbanAccessAnalyzer.git#f744f11b3c00a6297f6098ce2be2381317b54673" }
 dependencies = [
     { name = "duckdb" },
     { name = "geohierarchy" },
