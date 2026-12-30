@@ -91,8 +91,8 @@ plugins:
 
 nav:
   - Home: index.md
+  - Getting started: studies.md
   - User guide:
-      - The studies: studies.md
       - Development view: development_view.md
       - Spain, feeds that lost services: spain_feeds.md
       - Extending the studies: NEW_COUNTRY_OR_CITIES.md
@@ -100,4 +100,6 @@ nav:
       - Fit reports:
           - Overview: reports/index.md
           - City science: reports/city_science.md
+  - Examples: https://cityscope.github.io/transitLOS/examples/transit_level_of_service_map/
+  - API reference: https://cityscope.github.io/transitLOS/api/
   - Contributing: https://github.com/CityScope/TransitLOSStudies/blob/main/CONTRIBUTING.md

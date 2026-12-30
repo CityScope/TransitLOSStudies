@@ -37,9 +37,9 @@ R2 of areas left out of the fit:
 
 | | literature | fit |
 |---|---:|---:|
-| Level of service | .473 | .671 |
-| + density | .603 | .722 |
-| + density and census | .614 | .732 |
+| Level of service | .473 | .683 |
+| + density | .603 | .724 |
+| + density and census | .614 | .730 |
 
 Density without any service reaches .642, with the census .701: the service follows the size of the city, so they already tell most of it. A base share would be likely by the test (95 %, a share term of .31), but Spain is fitted without one: no service, no transit.
 

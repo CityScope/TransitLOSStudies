@@ -39,6 +39,17 @@ def attach_landuse(gdf: pd.DataFrame, city: str) -> pd.DataFrame:
     return gpd.GeoDataFrame(out, geometry=gdf.geometry.name, crs=gdf.crs) if isinstance(gdf, gpd.GeoDataFrame) else out
 
 
+def attach_workplace_densities(gdf: pd.DataFrame, city: str) -> pd.DataFrame:
+    """Add the densities of people and workplaces within each radius when the city has fine workplaces."""
+    from pop_workplaces_density import table
+
+    t = table(city)
+    if t is None:
+        return gdf
+    t = t.set_index("h3_cell").reindex(gdf["h3_cell"].astype(str)).fillna(0)
+    return gdf.assign(**{c: t[c].to_numpy() for c in t.columns})
+
+
 def clean(x: object) -> object:
     """Replace NaN and infinity with None and numpy scalars with Python ones."""
     if isinstance(x, float):
@@ -118,6 +129,7 @@ def run(city: str, workers: int = 4) -> None:
     _apply_map_field_policy()
     _ensure_worldpop_shares(h3_by_resolution)
     stats_grid = filter_map_columns(d, h3_by_resolution, census_by_level, stats_grid)
+    stats_grid = attach_workplace_densities(stats_grid, city)
     net = CN.CityNet.load(d)
     cells, presets, runs = _scenario_levels(city, d, net, stats_grid)
     out = {"city": city, "stats_resolution": res, "scorings": {}}

@@ -31,6 +31,9 @@ LOADER_COLUMNS: Dict[str, Origin] = {
 #: Bare commuter columns that come with the Israeli commute table.
 CBS_COMMUTE = ("publicTransportCommuters", "carCommuters", "walkCommuters", "bikeCommuters", "motorcycleCommuters", "motorizedCommuters")
 
+#: Shares of the survey areas, under the names of the tables and of the maps.
+SURVEY_SHARES = ("transit_over_motorized_share", "walk_commute_share", "active_commute_share", "transit_share", "walk_share", "active_share")
+
 
 def _schema(folder: str) -> dict:
     """`schema.json` of a pyCensus folder ({} without pyCensus)."""
@@ -130,6 +133,8 @@ def column_origins(country: str, columns: Sequence[str], census_population: bool
         out["worldpop_residents"] = _METADATA_SOURCE_INFO["worldpop_"]
     out.update(_elections(country, columns))
     out.update(_us_housing(columns))
+    if country == "AND":
+        out.update({c: ("ENM 2050 citizen survey (CRES 2021)", "parish") for c in SURVEY_SHARES if c in columns})
     if country == "DEU":
         out.update(_zensus_grid(columns))
     return out
