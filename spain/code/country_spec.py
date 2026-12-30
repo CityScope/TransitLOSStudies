@@ -26,13 +26,13 @@ CCAA = {"Andalucía": "04 11 14 18 21 23 29 41", "Aragón": "22 44 50", "Asturia
         "Ceuta": "51", "Melilla": "52"}
 
 SPAIN = CountrySpec(
-    country="spain", root=HERE, first_level={code: name for name, codes in CCAA.items() for code in codes.split()},
+    country="spain", iso3="ESP", root=HERE, first_level={code: name for name, codes in CCAA.items() for code in codes.split()},
     season=("2026-09-08", "2026-12-18"),      # wide: Zaragoza's bus timetable ends on 5 October while its tram, in the same feed, goes on
     metric_crs=3035, center=(-3.7, 40.2), zoom=5.2,      # the Canary Islands stretch the bounds south-west: open on the peninsula
     levels=("ccaa", "province", "municipality", "section"), section_digits={"municipality": 5, "district": 7}, unit_digits=2, units_folder="provinces", street_simplify_m=30.0,
     codes={"Cantabria": "CNT", "Castilla y León": "CYL", "Castilla-La Mancha": "CLM", "Comunidad de Madrid": "MAD", "Comunitat Valenciana": "VAL", "Illes Balears": "BAL", "La Rioja": "RIO", "País Vasco": "PVA",
          "Región de Murcia": "MUR"},
     names_file=CACHE / "spain_names" / "municipality_names.parquet", metro_cache=CACHE / "pycensus", official_metro=True,
-    buildings_cache=CACHE, water_files=[CACHE / "derived" / "landuse_spain" / f"{n}_osm.parquet" for n in ("spain", "canary_islands", "ceuta", "melilla")],      # code/landuse.py
+    buildings_cache=CACHE, water_files=[CACHE / "derived" / "landuse_spain" / f"{n}_osm_uses.parquet" for n in ("spain", "canary_islands", "ceuta", "melilla")],      # code/landuse.py
     may_compete=functools.partial(routes_with_competitors, HERE / "additional_data" / "province_geometry.geoparquet"),
 )

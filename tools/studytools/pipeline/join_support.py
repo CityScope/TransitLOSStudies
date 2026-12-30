@@ -19,6 +19,18 @@ from .base import (
     _built_fractions,
 )
 
+SAME_STATION_M = 100.0
+
+
+def _far_from(stations: pd.DataFrame, stops: pd.DataFrame, metres: float) -> np.ndarray:
+    """Whether each station is further than ``metres`` from every stop."""
+    from scipy.spatial import cKDTree
+
+    k = np.cos(np.radians(float(stops["stop_lat"].mean())))
+    at = lambda t: np.c_[t["stop_lon"].to_numpy(float) * k, t["stop_lat"].to_numpy(float)] * 111_195.0   # noqa: E731
+    return cKDTree(at(stops)).query(at(stations))[0] > metres
+
+
 def _stops_with_stop_table(city_dir: Path, config: CityConfig, stops: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """Stops drawn on the map: every stop_id (`results/stops_by_id.parquet`, rebuilt if stale) plus scored stations it lacks.
 
@@ -38,6 +50,7 @@ def _stops_with_stop_table(city_dir: Path, config: CityConfig, stops: gpd.GeoDat
             print(f"[pipeline:{config.key}] stop table misses {int(_missing.sum())} of {len(stops)} stations -> rebuilding it")
             _stop_table = build_stop_table_file(city_dir, config, force=True)
             _missing = ~stops["parent_station"].astype(str).isin(set(_stop_table["parent_station"].astype(str)))
+        _missing &= _far_from(stops, _stop_table, SAME_STATION_M)   # a station named after another of its stops is drawn already
         _extra = add_route_labels(stops[_missing].copy(), _gtfs_dirs(city_dir / "gtfs")) if _missing.any() else None
         stops = pd.concat([_stop_table, _extra], ignore_index=True) if _extra is not None and len(_extra) else _stop_table
         if _extra is not None and len(_extra):

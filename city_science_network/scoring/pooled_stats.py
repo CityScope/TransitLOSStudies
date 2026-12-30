@@ -79,8 +79,8 @@ def build(cities: list, names: dict | None = None, min_cities: int = 3) -> dict:
             for k in df.columns:
                 count[k] = count.get(k, 0) + 1
         cols = [k for k, n in count.items() if n >= min(min_cities, len(frames)) and k != "h3_cell"]
-        if count.get(stats_payload.JOBS_BUFFER_FIELD, 0) < len(frames):   # one model needs one density: with jobs only where every city has them
-            cols = [k for k in cols if not k.startswith("pop_jobs_")]
+        if count.get(stats_payload.WORKPLACES_BUFFER_FIELD, 0) < len(frames):   # one model needs one density: with workplaces only where every city has them
+            cols = [k for k in cols if not k.startswith("pop_workplaces_")]
         pooled = pd.concat([df.reindex(columns=["h3_cell"] + cols) for df in frames.values()], ignore_index=True)
         fields = [k for k in cols if k not in ("level_of_service", "population", "area_m2")]
         corr = stats_payload.correlation_payload(pooled, fields)

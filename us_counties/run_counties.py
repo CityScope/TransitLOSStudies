@@ -11,7 +11,7 @@ import geopandas as gpd
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
 from merge_state import merge  # noqa: E402
-from studytools.memsched import Job, run_jobs  # noqa: E402
+from transitlos.country.memsched import Job, run_jobs  # noqa: E402
 from run_state import ABBR, ROOT, STATES, slug  # noqa: E402
 
 
@@ -33,7 +33,7 @@ def main() -> None:
                 continue
             jobs.append(Job(f"{state}_{g}", ["python3", "-u", str(HERE / "run_county.py"), state, g], 25.0))
     print(len(jobs), "counties", flush=True)
-    failed = run_jobs(jobs, cwd=HERE, log_dir=HERE / "logs_counties", max_parallel=PAR)
+    failed = run_jobs(jobs, cwd=HERE, log_dir=HERE / "logs_counties", max_parallel=PAR, peaks=HERE.parent / "peaks.json")
     print("failed:", failed or "none", flush=True)
     for state in args:   # finished counties only
         try:

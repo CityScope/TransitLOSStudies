@@ -1,4 +1,4 @@
-"""Run the cities in parallel, as the free memory allows (``studytools.memsched``), check their maps, then build the modal-split table and the combined map.
+"""Run the cities in parallel, as the free memory allows (``transitlos.country.memsched``), check their maps, then build the modal-split table and the combined map.
 
     python run_all.py [city ...]                       # rebuild map and tiles, isochrones reused
     python run_all.py --full boston hamburg            # delete streets, results and tiles first
@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "tools")]
 from studytools.inputs import require_additional_data  # noqa: E402
-from studytools.memsched import Job, estimate_from_history, mem_available_gb, run_jobs  # noqa: E402
+from transitlos.country.memsched import Job, estimate_from_history, mem_available_gb, run_jobs  # noqa: E402
 
 CITIES = ["andorra", "beerseba", "boston", "concepcion", "gipuzkoa", "guadalajara", "hamburg", "san_francisco", "shanghai", "taipei", "toronto"]
 CHUNK_STEPS = [{"STUDY_CHUNK_H3_RES": str(r), "STUDY_CHUNK_BUFFER_M": str(m)} for r, m in ((4, 2000), (5, 1500), (6, 1000))]
@@ -46,7 +46,7 @@ def n_stops(city: str) -> int:
 def estimate_gb(city: str) -> float:
     """Memory a city needs."""
     formula = 4.0 + 0.0015 * area_km2(city) + 0.00002 * n_stops(city)
-    est = estimate_from_history(city, formula)
+    est = estimate_from_history(city, formula, HERE.parent / "peaks.json")
     return est if est <= formula * 4 else formula
 
 
@@ -77,10 +77,9 @@ def deploy_step(command: str, city: str) -> Callable[[], None]:
 
 def map_ok(city: str, logs: Path) -> bool:
     """The checks of a finished map: its data files, and the page in a browser (``<logs>/check_<city>.log``)."""
-    checks = HERE.parent / "checks"
     with open(logs / f"check_{city}.log", "w") as log:
         return all(subprocess.run([sys.executable, *map(str, cmd)], cwd=HERE, stdout=log, stderr=log).returncode == 0
-                   for cmd in ((checks / "check_map_data.py", "city", HERE / city), (checks / "check_page.py", HERE, f"{city}/map.html", logs / f"{city}.png", "--wait", 30)))
+                   for cmd in (("-m", "transitlos.checks.map_data", "city", HERE / city), ("-m", "fancymaps.testing", HERE, f"{city}/map.html", logs / f"{city}.png", "--wait", 30)))
 
 
 def parse_args() -> argparse.Namespace:
@@ -103,10 +102,11 @@ def main() -> int:
     cities = a.cities or CITIES
     require_additional_data(HERE)
     if a.gtfs_only:
-        from code.gtfs_audit import audit_all
+        from code.gtfs_audit import city_inputs
+        from transitlos.transit.day_audit import audit_many
 
         fetch_inputs(cities)
-        audit_all(cities)
+        audit_many(cities, city_inputs, HERE / "gtfs_date_audit.csv")
         return 0
     ready = cities if a.dry_run else fetch_inputs(cities)
     est = {c: estimate_gb(c) for c in ready}
@@ -119,7 +119,7 @@ def main() -> int:
             clear(c)
         cmd = [sys.executable, "-u", "run_city.py", c, "--rebuild-tiles", "--use-pmtiles"] + (["--no-reuse-cached-los"] if a.full else [])
         jobs.append(Job(c, cmd, est[c], after=deploy_step(a.deploy_cmd, c) if a.deploy_cmd else None, dial=[dict(s) for s in CHUNK_STEPS]))
-    failed = run_jobs(jobs, cwd=HERE, log_dir=a.log_dir, reserve_gb=a.reserve_gb, max_parallel=a.max_parallel) + sorted(set(cities) - set(ready))
+    failed = run_jobs(jobs, cwd=HERE, log_dir=a.log_dir, reserve_gb=a.reserve_gb, max_parallel=a.max_parallel, peaks=HERE.parent / "peaks.json") + sorted(set(cities) - set(ready))
     failed += [c for c in ready if c not in failed and not map_ok(c, Path(a.log_dir))]
     for step in ("code.modal_split", "code.combined_map"):
         subprocess.run([sys.executable, "-m", step], cwd=HERE, check=False)

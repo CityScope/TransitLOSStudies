@@ -28,7 +28,7 @@ If you only need one area (a city, a metro area or a drawn shape), you need none
 8. **API keys** live in one file, `~/.config/ptlos/api_keys.json`, or in environment variables; each package resolves them
    (`pygeofeatures.api_keys.resolve_api_key`, `pyGTFSHandler.downloaders.utils.config.get_api_key`). Add a key's name and where to sign up to
    that package's `api_keys.example.json`.
-9. **Memory.** The builds are heavy. Run them in memory-capped processes (`python -m studytools.memsched` schedules jobs by free memory and records each
+9. **Memory.** The builds are heavy. Run them in memory-capped processes (`python -m transitlos.country.memsched` schedules jobs by free memory and records each
    job's peak in a JSON file next to the study); a plain parallel pool can take the machine down.
 10. Test without network (a saved or hand-made answer) and run the study's checks (section 6).
 
@@ -131,7 +131,7 @@ To add a city:
    `pbf_filename` (the Geofabrik extract), `worldpop_filename`, and the flags the city needs (`stops_per_feed` when the feeds' calendars
    differ, `census_module` for a regional census, `exclude_cells_touching_country_border`...). Every value is a fact about the city.
 3. **Feeds.** Download with the downloaders of 1a into `<city>/gtfs/`; keep feeds that may vanish, and the ones built by hand (with an
-   `ASSUMED.md`), in `additional_data/gtfs/<city>/`, and their programs in `additional_data/feed_builders/`. `code/gtfs_audit.py` checks the analysis dates, `code/check_missing_transit.py`
+   `ASSUMED.md`), in `additional_data/gtfs/<city>/`, and their programs in `additional_data/feed_builders/`. `transitlos.transit.day_audit` checks the analysis dates, `code/check_missing_transit.py`
    looks for transit the feeds miss.
 4. **Census.** If the country is new to pyCensus, add it (1b) and wire it (section 1b, the second list).
 5. **Run.** Add the city to `CITIES` in `run_all.py`; `python run_all.py <city>` builds it under the memory scheduler and checks the map.
@@ -169,7 +169,7 @@ city folders, and change `CITIES`, `code/city_config.py` and the city points in 
 * The package tests: `python -m pytest` in each package you touched (they run without network); in `tools/`, `city_science_network/`
   for the studies.
 * A known-total check of every new source (population, households or stops against an independent figure).
-* `city_science_network/run_all.py` ends with `checks/check_map_data.py` (the data files of a map) and `checks/check_page.py` (the page opens and
+* `city_science_network/run_all.py` ends with `transitlos.checks.map_data` (the data files of a map) and `fancymaps.testing` (the page opens and
   draws, with a screenshot; needs Playwright). Both must pass.
 * One memory-capped run of the smallest unit end to end before the whole country or list.
 * Nothing in the commit that is a key, a local path, a machine or hosting note, or a file over 10 MB. Docs for a new package

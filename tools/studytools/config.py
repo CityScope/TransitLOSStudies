@@ -82,7 +82,7 @@ class CityConfig:
     worldpop_layers: bool = True
     # census source families not downloaded (USA: "acs5", "religion", "housing_history", "elections", "lodes")
     census_skip: tuple[str, ...] = ()
-    # False: a cell exists only with residents or jobs; True: cells near a street stay (GBA over/under maps)
+    # False: a cell exists only with residents or workplaces; True: cells near a street stay (GBA over/under maps)
     keep_cells_without_people: bool = False
     # True: only the finest H3 resolution and census level, no street or development layers
     map_finest_only: bool = False

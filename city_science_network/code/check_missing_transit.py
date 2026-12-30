@@ -29,11 +29,7 @@ def check_city(city: str, use_osm: bool = True, cache: str | None = None) -> dic
     from code.city_config import CITY_CONFIGS
     from code.gtfs_fetch import GEOFABRIK_PBF
     import geopandas as gpd
-    import h3
-    import numpy as np
-    import pandas as pd
     from pyGTFSHandler.downloaders.utils import coverage_check as cc
-    from pyGTFSHandler.downloaders.utils.osm_extract import OsmData
     from pygeofeatures.osm import fetch_extract
 
     folder = ROOT / city
@@ -52,18 +48,7 @@ def check_city(city: str, use_osm: bool = True, cache: str | None = None) -> dic
     rep = cc.run_check(feeds, (s, w, n, e), osm_pbf=osm_pbf, cache=cache)
     cells_file = folder / "results" / "downloads" / "h3_res7.parquet"
     if cells_file.is_file():
-        d = pd.read_parquet(cells_file)
-        ll = np.array([h3.cell_to_latlng(x) for x in d.h3_cell])
-        d["lat"], d["lon"] = ll[:, 0], ll[:, 1]
-        pts = gpd.GeoDataFrame(d, geometry=gpd.points_from_xy(d.lon, d.lat), crs=4326)
-        pts = pts[pts.within(area.geometry.union_all())]
-        pts["score"] = pts["level_of_service"]
-        clusters = cc.underserved_clusters(pts, stops=cc.feed_stops(feeds))
-        if osm_pbf:
-            osm = OsmData(osm_pbf, (s, w, n, e), cache)   # cached by run_check above
-            for c in clusters:
-                c["osm"] = cc.cluster_context(c["bbox"], osm)
-        rep["underserved_clusters"] = clusters
+        cc.add_underserved(rep, cells_file, area, feeds, osm_pbf=osm_pbf, bbox=(s, w, n, e), cache=cache)
     return rep
 
 

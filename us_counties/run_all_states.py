@@ -9,7 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
-from studytools.memsched import Job, run_jobs  # noqa: E402
+from transitlos.country.memsched import Job, run_jobs  # noqa: E402
 from run_state import ABBR, STATES, slug  # noqa: E402
 
 
@@ -25,7 +25,7 @@ def main() -> None:
         j = Job(n, ["python3", "-u", str(HERE / "run_state.py"), n], est)
         j.dial = [{"STUDY_CHUNK_H3_RES": "6"}, {"STUDY_CHUNK_H3_RES": "7"}]   # smaller pieces on low memory
         jobs.append(j)
-    failed = run_jobs(jobs, cwd=HERE, log_dir=HERE / "logs", max_parallel=int(os.environ.get("US_PARALLEL", "3")))
+    failed = run_jobs(jobs, cwd=HERE, log_dir=HERE / "logs", max_parallel=int(os.environ.get("US_PARALLEL", "3")), peaks=HERE.parent / "peaks.json")
     print("failed:", failed or "none")
 
 

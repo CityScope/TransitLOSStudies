@@ -4,7 +4,7 @@
 
 ``transit_share`` 0-1; ``n`` commuters or trips; ``n_sample`` people surveyed; ``basis`` (see BASIS); ``level``; ``source``.
 ``share_tc`` = transit / (transit + motorized), with ``n_tc``, ``n_sample_tc``: used by the fits and maps.
-``walk_share``, ``active_share``, ``motorized_part``: parts of all trips, maps only."""
+``walk_share``, ``active_share``, ``motorized_part``: parts of all trips, maps only. ``year``: survey year (the middle one of a multi-year survey)."""
 from __future__ import annotations
 
 import sys
@@ -52,6 +52,8 @@ def _commuters(g: gpd.GeoDataFrame, prefix: str = "", sample: object = None) -> 
     car = car_commuters(g.rename(columns={prefix + c: c for c in FOUR}) if prefix else g, prefix="")   # neither transit, walking nor cycling
     out = _tc(out, v[:, 0] / np.maximum(n, 1e-9), np.nan_to_num(car) / np.maximum(n, 1e-9))
     allm = np.maximum(v[:, 0] + np.nan_to_num(car) + v[:, 2] + v[:, 3], 1e-9)
+    if "name" in g:
+        out["name"] = g["name"].astype(str).to_numpy()
     return _active(out, v[:, 2] / allm, (v[:, 2] + v[:, 3]) / allm)[out["n"].to_numpy() > 0]
 
 
@@ -120,6 +122,7 @@ def beerseba(city: str) -> tuple:
     from pycensus.transport.mobility.regions.israel import cbs_commute
 
     g = cbs_commute.load(aoi=_aoi(city), cache_dir=CACHE)
+    g["name"] = [" ".join(w.capitalize() for w in n.split()) for n in g["name"].astype(str)]
     return _commuters(g), "sub-quarter / locality", "commuters", "CBS Israel, Census 2022 public-use file"
 
 
@@ -145,6 +148,7 @@ def gipuzkoa(city: str) -> tuple:
     out = gpd.GeoDataFrame({"GEOID": [*("auzoa-" + b["GEOID"]), *("zone-" + z["GEOID"])],
                             "transit_share": [*(b["donpmus_publicTransportTrips"] / nb), *(z["emcapv_publicTransportTrips"] / nz)],
                             "n": [*nb, *nz], "n_sample": np.nan,
+                            "name": [*b["name"], *z["zone"]],
                             "unit": [*(["neighbourhood"] * len(b)), *(["comarca"] * len(z))]},
                            geometry=[*b.geometry.to_crs(4326), *z.geometry.to_crs(4326)], crs=4326)
     car = [*((b["donpmus_carTrips"] + b["donpmus_motorcycleTrips"]) / nb), *((z["emcapv_carTrips"] + z["emcapv_motorcycleTrips"]) / nz)]
@@ -166,6 +170,7 @@ def taipei(city: str) -> tuple:
     out = gpd.GeoDataFrame({"GEOID": [*("district-" + g["GEOID"]), *("zone-" + z["GEOID"])],
                             "transit_share": [*g["transit_commute_share"], *z["transit_commute_share"]], "n": np.nan,
                             "n_sample": [*g["sample_out_yesterday"], *z["sample_trips"]],
+                            "name": [*([""] * len(g)), *z["zone"]],
                             "year": [*([2018] * len(g)), *([2010] * len(z))]},
                            geometry=[*g.geometry, *z.geometry], crs=4326)
     out = _tc(out, out["transit_share"], [*g["private_motorised_commute_share"], *z["private_motorised_commute_share"]])
@@ -182,6 +187,7 @@ def hamburg(city: str) -> tuple:
     k = mid_hamburg.kreise(data_dir=str(CENSUS / "germany"))
     out = gpd.GeoDataFrame({"GEOID": [*("bezirk-" + b["GEOID"]), *("kreis-" + k["GEOID"])],
                             "transit_share": [*b["transit_trip_share"], *k["transit_trip_share"]], "n": np.nan, "n_sample": np.nan,
+                            "name": [*b["name"], *k["name"]],
                             "year": [*([2023] * len(b)), *([2017] * len(k))]},
                            geometry=[*b.geometry.to_crs(4326), *k.geometry.to_crs(4326)], crs=4326)
     out = _tc(out, out["transit_share"], [*b["car_trip_share"], *k["car_trip_share"]])
@@ -195,11 +201,12 @@ def andorra(city: str) -> tuple:
     sys.path.insert(0, str(HERE / "code"))
     import modal_split
 
-    return _commuters(modal_split._andorra_units(), sample=np.nan), "parish", "respondents_day_before", "ENM 2050 citizen survey (CRES 2021)"
+    return _commuters(modal_split._andorra_units().rename(columns={"parish": "name"}), sample=np.nan), "parish", "respondents_day_before", "ENM 2050 citizen survey (CRES 2021)"
 
 
 CITIES = {"boston": acs, "san_francisco": acs, "toronto": toronto, "concepcion": concepcion, "beerseba": beerseba, "guadalajara": guadalajara,
           "gipuzkoa": gipuzkoa, "taipei": taipei, "hamburg": hamburg, "andorra": andorra}
+YEARS = {"boston": 2022, "san_francisco": 2022, "toronto": 2021, "concepcion": 2024, "beerseba": 2022, "guadalajara": 2023, "gipuzkoa": 2021, "andorra": 2021}      # ACS 2020-2024
 # shanghai: no mode split below the city is published
 
 
@@ -207,6 +214,8 @@ def build(city: str) -> gpd.GeoDataFrame:
     """Write and return ``<city>/results/outcomes.parquet``."""
     g, level, basis, source = CITIES[city](city)
     g = g.to_crs(4326).assign(city=city, level=level, basis=basis, basis_text=BASIS[basis], source=source)
+    if "year" not in g:
+        g["year"] = YEARS[city]
     g.to_parquet(HERE / city / "results" / "outcomes.parquet")
     return g
 

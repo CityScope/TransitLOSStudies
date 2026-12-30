@@ -1,6 +1,7 @@
 <!doctype html>
 <html>
 <head>
+<base href="./">
 <meta charset="utf-8">
 <title>transitLOS -- combined city map</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.13.0/dist/maplibre-gl.css">
@@ -73,15 +74,7 @@
      "Place rank" tab uses (see `build_place_rank_panel_block`), reduced to
      just that tab. Injected verbatim after `.format()` (below), not through
      it, since its own HTML/JS contains real unescaped `{{`/`}}`. -->
-<!-- Unified stats panel: the SAME `_stats_panel_html`/`_stats_panel_js`
-     building blocks a real per-city `map.html` uses for its own bottom-left
-     📊 panel, so "Place rank" (cross-city) is the first tab and
-     Distribution/Regression/ANOVA/Discretization follow it -- but computed
-     over the CURRENTLY SELECTED place's own per-h3-cell data, not a
-     cross-city average. `window.__statsData` starts empty and is populated
-     (and re-populated on every city switch) by `__loadStatsDataForCity`
-     below, which fetches that place's own `results/stats_data.json` -- the
-     exact same payload a per-city map.html bakes inline for itself. -->
+<!-- Statistics panel of the globe: the tabs over all cities. A city's own page carries its panel. -->
 <script>window.__statsData = {{}};</script>
 <!--STATS_PANEL-->
 
@@ -114,7 +107,6 @@ function selectCity(key) {{
   document.getElementById('cityDropdown').classList.remove('open');
   renderDropdown();
   updateCitySelectorLabel();
-  __loadStatsDataForCity(key);
 }}
 
 // -- Low-zoom "all cities" overview <-> single-city auto-switch --
@@ -241,12 +233,12 @@ function ensureOverviewMap() {{
   }});
   __overviewMap.addControl(new maplibregl.NavigationControl(), 'top-left');
   // The library ignores the first notice of the container's size: a page that changes size while it opens kept a map of the old height.
-  var __fitOverview = function() {
+  var __fitOverview = function() {{
     var el = __overviewMap.getContainer(), c = __overviewMap.getCanvas();
     if (el.clientWidth && el.clientHeight && (Math.abs(c.clientWidth - el.clientWidth) > 1 || Math.abs(c.clientHeight - el.clientHeight) > 1)) __overviewMap.resize();
-  };
-  ['load', 'idle'].forEach(function(e) { __overviewMap.on(e, __fitOverview); });
-  ['resize', 'focus', 'pageshow'].forEach(function(e) { window.addEventListener(e, __fitOverview); });
+  }};
+  ['load', 'idle'].forEach(function(e) {{ __overviewMap.on(e, __fitOverview); }});
+  ['resize', 'focus', 'pageshow'].forEach(function(e) {{ window.addEventListener(e, __fitOverview); }});
   new ResizeObserver(__fitOverview).observe(__overviewMap.getContainer());
     // Radius ~ sqrt(population), so circle area is proportional; the domain is this page's own cities.
   var __pops = pts.map(function(c) {{ return c.metro_total_population; }}).filter(function(v) {{ return v != null && v > 0; }});
@@ -367,8 +359,7 @@ function ensureOverviewMap() {{
   return __overviewMap;
 }}
 
-// The overview shows only the Ranking tab: the other tabs read one place's per-cell data
-// (`window.__statsData`). Entering the overview hides them; switching to a city shows them again.
+// The globe shows the tabs over all cities; a city's page has its own panel.
 function __updateStatsTabVisibility() {{
   var overview = __mode === MODE_OVERVIEW;
   ['statsButton', 'statsPanel'].forEach(function(id) {{ var el = document.getElementById(id); if (el) el.style.visibility = overview ? '' : 'hidden'; }});   // a city's own page carries its full stats panel: the globe page's (ranking, scoring) belongs to the overview
@@ -554,7 +545,6 @@ function updateCitySelectorLabel() {{
 
 document.getElementById('cityIframe').addEventListener('load', function() {{
   injectCitySelector();
-  __loadStatsDataForCity(currentKey);
 }});
 // `#top-center-bar` can be replaced wholesale without a navigation (e.g. its
 // own script re-rendering the bar) -- a light poll keeps the inline select
@@ -563,261 +553,13 @@ setInterval(injectCitySelector, 800);
 injectCitySelector();
 updateCitySelectorLabel();
 
-// -- Per-place stats data, feeding the unified stats panel's Distribution/
-// Regression/ANOVA/Discretization tabs (`_stats_panel_js`, embedded via the
-// STATS_PANEL placeholder above). Its "Place rank" tab needs no per-place data
-// (it fetches every city's own stats_data.json itself, cross-city); the
-// other tabs read `window.__statsData` directly, which this keeps pointed
-// at whichever place is currently selected.
-var __statsDataCache = {{}}; // key -> fetched payload (or false on failure)
-
-// The Regression/ANOVA field lists are rebuilt in JS from the keys of the current city's
-// `window.__statsData`, because cities carry different relative columns. Mirrors
-// `is_relative_field`/`relative_fields`/`absolute_fields` in `transitlos/map/build.py`.
-var __RELATIVE_MARKERS = [
-  'share', 'rate', 'ratio', 'density', 'pct', 'percent',
-  'median', 'mean', 'avg', 'average', 'index', 'score',
-  'per_capita', 'per_km', 'per_ha', 'per_1000', '_per_'
-];
-function __isRelativeFieldKey(key) {{
-  var name = String(key).toLowerCase();
-  for (var i = 0; i < __RELATIVE_MARKERS.length; i++) {{
-    if (name.indexOf(__RELATIVE_MARKERS[i]) !== -1) return true;
-  }}
-  return false;
-}}
-// Keys present in every `stats_data.json` payload that are never real
-// regression/ANOVA/distribution variables -- `level_of_service` is the FIXED
-// y-axis every tab already correlates against (excluded the same way
-// `_stats_field_candidates`'s `extra_exclude=["level_of_service"]` excludes it
-// server-side), `h3_cell` is a join key for the scenario editor's recomputed
-// overlay (see `getStatsData` in `_stats_panel_js`), not a field.
-var __STATS_NON_FIELD_KEYS = {{level_of_service: 1, h3_cell: 1}};
-function __rebuildOptionsFromKeys(selectEl, keys, preserveSelection) {{
-  if (!selectEl) return;
-  var prevValue = selectEl.value;
-  var html = '';
-  keys.forEach(function(k) {{ html += '<option value="' + k + '">' + __fieldLabel(k) + '</option>'; }});
-  selectEl.innerHTML = html;
-  if (preserveSelection && keys.indexOf(prevValue) !== -1) selectEl.value = prevValue;
-  else if (keys.length) selectEl.value = keys[0];
-}}
-// Rebuilds every field-vocabulary-driven control (`#regFieldSelect` +
-// `__anovaFields`'s Regression/ANOVA options, `#distMainSelect`/
-// `#distOverlaySelect`'s Distribution options) from whichever keys `data`
-// actually carries for the city just loaded. Run from `__loadStatsDataForCity`
-// right after `window.__statsData` is reassigned, before the active tab
-// re-renders.
-function __rebuildStatsFieldSelectors(data) {{
-    // `data` is the whole payload ({{metro: {{col: [...]}}, core: ...}}): the columns are under the active
-    // area ('metro' by default).
-  var areaData = (data && data[window.__statsArea]) || (data && data.metro) || {{}};
-  var keys = Object.keys(areaData).filter(function(k) {{
-    if (__STATS_NON_FIELD_KEYS[k]) return false;
-    var d = Object.getOwnPropertyDescriptor(areaData, k);
-    return (d && d.get) || Array.isArray(areaData[k]);   // a column not read yet is a getter: it is a column, and reading it here would fetch every column file
-  }});
-  var relFields = keys.filter(__isRelativeFieldKey);
-  var absFields = keys.filter(function(k) {{ return !__isRelativeFieldKey(k); }});
-  if (!relFields.length) relFields = keys.indexOf('pop_density') !== -1 ? ['pop_density'] : [];
-    // `__anovaFields` is local to `_stats_panel_js`'s closure; `window.__setRegressionFields` is its hook
-    // and also updates the `#regFieldSelect` options.
-  if (window.__setRegressionFields) window.__setRegressionFields(relFields);
-  __rebuildOptionsFromKeys(document.getElementById('distMainSelect'), absFields, true);
-  var overlaySel = document.getElementById('distOverlaySelect');
-  if (overlaySel) {{
-    var prevOverlay = overlaySel.value;
-    var overlayHtml = '<option value="none" selected>None</option>';
-    absFields.forEach(function(k) {{ overlayHtml += '<option value="' + k + '">' + __fieldLabel(k) + '</option>'; }});
-    overlaySel.innerHTML = overlayHtml;
-    if (absFields.indexOf(prevOverlay) !== -1) overlaySel.value = prevOverlay;
-  }}
-  if (window.__columnMetaBase) __applyRegDefault();
-}}
-
-// -- Metadata tab --
-// No GeoDataFrame at build time here, so total/average/share are computed in JS from `window.__statsData`.
-// Source, level and description are left blank (they come from pyCensus, Python only).
-//
-// `__ABS_TO_REL`: build.py's `_POPUP_ABS_TO_REL`, imported so popup and tab pair totals and shares alike.
-var __ABS_TO_REL = {abs_to_rel_json};
-
-function __weightedAvg(values, weights) {{
-  var wSum = 0, wvSum = 0, plainSum = 0, n = 0;
-  for (var i = 0; i < values.length; i++) {{
-    var v = values[i];
-    if (v == null || isNaN(v)) continue;
-    n++;
-    plainSum += v;
-    var w = (weights && weights[i] != null && !isNaN(weights[i])) ? weights[i] : 0;
-    wSum += w;
-    wvSum += v * w;
-  }}
-  if (n === 0) return null;
-  return {{sum: plainSum, avg: wSum > 0 ? (wvSum / wSum) : (plainSum / n), n: n}};
-}}
-
-function __renderMetadataTab() {{
-  var body = document.getElementById('metadataTabBody');
-  if (!body) return;
-  var area = ['core', 'official', 'municipality'].indexOf(window.__statsArea) >= 0 ? window.__statsArea : 'metro';
-  var data = (window.__statsData && window.__statsData[area]) || (window.__statsData && window.__statsData.metro) || {{}};
-  var keys = Object.keys(data).filter(function(k) {{
-    return !__STATS_NON_FIELD_KEYS[k] && Array.isArray(data[k]);
-  }});
-  var weights = data.population || null;
-  var consumedShare = {{}};
-  keys.forEach(function(k) {{
-    var relKey = __ABS_TO_REL[k];
-    if (relKey && keys.indexOf(relKey) !== -1) consumedShare[relKey] = true;
-  }});
-  var rows = '';
-  keys.forEach(function(k) {{
-    if (consumedShare[k]) return; // shown as a share on its numerator's row instead
-    var stat = __weightedAvg(data[k], weights);
-    if (!stat) return;
-    var isRel = __isRelativeFieldKey(k);
-    var totalStr = isRel ? '' : stat.sum.toLocaleString(undefined, {{maximumFractionDigits: 0}});
-    var avgStr = stat.avg.toLocaleString(undefined, {{maximumFractionDigits: 2}});
-    var shareStr = '';
-    var relKey = __ABS_TO_REL[k];
-    if (relKey && keys.indexOf(relKey) !== -1) {{
-      var relStat = __weightedAvg(data[relKey], weights);
-      if (relStat) shareStr = (relStat.avg * 100).toFixed(1) + '%';
-    }}
-    // Mirrors `field_unit_suffix` in transitlos/map/build.py exactly (a
-    // "mean"/"median"/"score" relative field -- e.g. `educationMeanGrade`
-    // -- isn't a 0..1 share, so it gets no unit at all, not a wrong "%").
-    var kLower = k.toLowerCase();
-    var unitStr = '';
-    if (kLower.indexOf('density') !== -1) unitStr = 'pop/km²';
-    else if (['share', 'rate', 'pct', 'percent', 'ratio'].some(function(m) {{ return kLower.indexOf(m) !== -1; }})) unitStr = '%';
-    else if (!isRel) unitStr = 'count';
-    var meta = ((window.__cityMetadata || {{}})[currentKey] || {{}})[k] || null;
-    var esc = function(t) {{ return (t == null || t === '') ? '--' : String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }};
-    if (meta && meta.share != null && !shareStr) shareStr = Number(meta.share).toFixed(1) + '%';
-    rows += '<tr style="border-top:1px solid #eee;">' +
-      '<td style="font-weight:600;">' + __fieldLabel(k) + '</td>' +
-      '<td>' + esc(meta && meta.original_name) + '</td>' +
-      '<td>' + esc(meta && meta.source) + '</td>' +
-      '<td>' + esc(meta && meta.country) + '</td>' +
-      '<td style="text-align:right;">' + totalStr + '</td>' +
-      '<td style="text-align:right;">' + avgStr + '</td>' +
-      '<td style="text-align:right;">' + shareStr + '</td>' +
-      '<td>' + esc(meta && meta.share_column) + '</td>' +
-      '<td>' + ((meta && meta.unit) || unitStr) + '</td>' +
-      '<td>' + (meta && meta.weight_column ? __fieldLabel(meta.weight_column) : weights ? __fieldLabel('population') : '(unweighted)') + '</td>' +
-      '<td>' + esc(meta && (meta.native_levels || []).join(', ')) + '</td>' +
-      '<td>' + esc(meta && (meta.resampled_levels || []).join(', ')) + '</td>' +
-      '<td>' + esc(meta && meta.description) + '</td></tr>';
-  }});
-  body.innerHTML = rows || '<tr><td colspan="13" style="color:#888;">No data loaded for this place yet.</td></tr>';
-}}
-window.__renderMetadataTab = __renderMetadataTab;
-
-// Per-city metadata (`<city>/results/census_metadata.json`, one row per column: original name, source, levels,
-// description), keyed by the column name -- fills the Metadata tab.
-window.__cityMetadata = window.__cityMetadata || {{}};
-window.__cityMetaReady = window.__cityMetaReady || {{}};   // per city: done when its column names have arrived
-function __loadMetadataForCity(key) {{
-  if (key in window.__cityMetadata) {{ if (key === currentKey && window.__cityColMeta[key]) __applyColumnMeta(window.__cityColMeta[key]); return; }}
-  window.__cityMetadata[key] = null;
-  var c = null;
-  for (var i = 0; i < CITIES.length; i++) if (CITIES[i].key === key) c = CITIES[i];
-  if (!c) return;
-  window.__cityMetaReady[key] = fetch(c.downloads_base_path + '/census_metadata.json')
-    .then(function(resp) {{ return resp.ok ? resp.json() : []; }})
-    .catch(function() {{ return []; }})
-    .then(function(rows) {{
-      var byCol = {{}};
-      (rows || []).forEach(function(r) {{ if (r && r.column) byCol[r.column] = r; }});
-      window.__cityMetadata[key] = byCol;
-      var meta = {{}};
-      (rows || []).forEach(function(r) {{ if (r && r.column) meta[r.column] = {{name: r.name || r.column, source: r.source || '', level: (r.native_levels || []).join(', ') || r.level || '', description: r.description || '', unit: r.unit || '', original: r.original_name || ''}}; }});
-      window.__cityColMeta[key] = meta;
-      if (key === currentKey) {{ __applyColumnMeta(meta); if (window.__renderMetadataTab) window.__renderMetadataTab(); }}   // the names first, then the table
-    }});
-}}
-
-// Nice column names, info buttons and the default regression column for the wrapper's own stats panel: filled from each city's census_metadata.json
-window.__cityColMeta = window.__cityColMeta || {{}};
-function __applyRegDefault() {{
-  var rs = document.getElementById('regFieldSelect');
-  if (!rs || rs.dataset.userSet) return;
-  var pick = ['population_density', 'pop_jobs_density', 'pop_density'].filter(function(x) {{ return Array.prototype.some.call(rs.options, function(o) {{ return o.value === x; }}); }})[0];
-  if (pick && rs.value !== pick) {{ rs.value = pick; rs.dispatchEvent(new Event('change', {{bubbles: true}})); }}
-}}
-document.addEventListener('change', function(e) {{ if (e.isTrusted && e.target && e.target.id === 'regFieldSelect') e.target.dataset.userSet = '1'; }}, true);
-function __applyColumnMeta(meta) {{
-  var base = window.__columnMetaBase || (window.__columnMetaBase = Object.assign({{}}, window.__columnMeta || {{}}));
-  window.__columnMeta = Object.assign({{}}, base, meta);
-  var labels = {{}};
-  Object.keys(meta).forEach(function(c) {{ labels[c] = meta[c].name; }});
-  window.__PY_FIELD_LABELS = labels;
-  if (!window.__fieldLabelOrig) window.__fieldLabelOrig = window.__fieldLabel;
-  window.__fieldLabel = function(k) {{ var m = (window.__columnMeta || {{}})[k]; return (m && m.name) ? m.name : window.__fieldLabelOrig(k); }};
-  window.__fieldLabelsFor = function(fields) {{ var o = {{}}; fields.forEach(function(f) {{ o[f] = window.__fieldLabel(f); }}); return o; }};
-  if (window.__statsData) __rebuildStatsFieldSelectors(window.__statsData);
-  __applyRegDefault();
-  __refreshActiveStatsTab();
-  if (window.__colInfoScan) setTimeout(window.__colInfoScan, 300);
-}}
-
-var __statsLoadChain = Promise.resolve(), __statsMeta = {{}};
-function __loadStatsDataForCity(key) {{
-  __loadMetadataForCity(key);
-  if (Object.prototype.hasOwnProperty.call(__statsDataCache, key)) {{
-    if (key === currentKey) {{
-      window.__statsData = __statsDataCache[key] || {{}};
-      var __m = __statsMeta[key]; if (__m) {{ window.__statsAreaFiles = __m.files; window.__statsBase = __m.base; }}
-      __rebuildStatsFieldSelectors(window.__statsData);
-      __refreshActiveStatsTab();
-    }}
-    return;
-  }}
-  var c = null;
-  for (var i = 0; i < CITIES.length; i++) if (CITIES[i].key === key) c = CITIES[i];
-  if (!c) return;
-  var base = c.downloads_base_path, bid = (document.querySelector('meta[name="build-id"]') || {{}}).content || '';
-  __statsLoadChain = __statsLoadChain.then(function() {{ return window.__cityMetaReady[key]; }}).then(function() {{ return new Promise(function(res) {{   // the place's page data (stats_data.js, a few MB: its census columns are separate files read when needed); one place at a time, the file sets a global
-    window.__statsData = {{}}; window.__statsAreaFiles = {{}}; window.__statsBase = base.replace(/results$/, '');
-    var sc = document.createElement('script'); sc.src = base + '/stats_data.js?v=' + bid;
-    sc.onload = function() {{
-      var files = window.__statsAreaFiles || {{}};
-      Object.keys(files).forEach(function(k) {{ files[k] = base + '/' + String(files[k]).replace(/^results\//, ''); }});
-      __statsMeta[key] = {{files: files, base: window.__statsBase}};
-      res(window.__statsData || {{}});
-    }};
-    sc.onerror = function() {{ res({{}}); }};
-    document.head.appendChild(sc);
-  }}); }}).then(function(data) {{   // the column names came first: no list shows raw names
-    __statsDataCache[key] = data;
-    if (key === currentKey) {{
-      window.__statsData = data || {{}};
-      __rebuildStatsFieldSelectors(window.__statsData);
-      __refreshActiveStatsTab();
-    }}
-  }});
-}}
-function __refreshActiveStatsTab() {{
-  var activeBtn = document.querySelector('.statsTabBtn.active');
-  if (activeBtn) activeBtn.click();
-}}
-
 // Test/automation hooks.
 window.__selectCity = selectCity;
 window.__cities = CITIES;
-window.__loadStatsDataForCity = __loadStatsDataForCity;
 
 renderDropdown();
 // Open on the all-cities overview; the iframe already holds the first city, so entering it is instant.
 if (!CITIES.some(function(c) {{ return new RegExp('/' + c.key + '/?(combined_map\\.html)?$').test(location.pathname); }})) switchToOverview(); else switchToCity(currentKey);   // an address with a city starts on that city, any other on the world map
-// The first data load runs from a `load` listener: `_stats_panel_js` defines
-// `window.__setRegressionFields` in its own earlier `load` listener, and a fast fetch could otherwise
-// resolve first and leave stale field options that break the charts.
-window.addEventListener('load', function() {{
-  __loadStatsDataForCity(currentKey);
-}});
 </script>
 </body>
 </html>

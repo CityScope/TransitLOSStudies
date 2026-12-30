@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 from UrbanAccessAnalyzer import h3_ops
-from ..stats import (
+from transitlos.stats.potential import (
     unbuildable_for_cells,
     equity_flag,
     equity_flag_from_thresholds,
@@ -50,8 +50,8 @@ from .map_fields import (
 from .population import (
     _add_derived_density_columns,
     _add_derived_density_columns_polars,
-    _add_pop_jobs_columns,
-    _add_pop_jobs_columns_polars,
+    _add_pop_workplaces_columns,
+    _add_pop_workplaces_columns_polars,
     _cell_area_m2,
     _cell_area_m2_series,
     _filter_populated_polars,
@@ -97,8 +97,8 @@ def prepare_grid_for_map(gdf: gpd.GeoDataFrame, uses_census: bool, worldpop_only
         gdf = _add_share_columns(gdf)
     if "h3_cell" in gdf.columns and "urbanization_smod" not in gdf.columns:
         gdf["urbanization_smod"] = _urbanization_smod(gdf["h3_cell"])
-    # Applies wherever a jobs count exists.
-    gdf = _add_pop_jobs_columns(gdf)
+    # Applies wherever a workplaces count exists.
+    gdf = _add_pop_workplaces_columns(gdf)
     gdf = _add_derived_density_columns(gdf)
     gdf = _add_worldpop_outside_census_columns(gdf)
     gdf = _finalize_population_columns(gdf, uses_census, worldpop_only_population)
@@ -148,12 +148,12 @@ def _prepare_grid_polars(
     if "h3_cell" in df.columns and "urbanization_smod" not in df.columns:
         df = df.with_columns(pl.Series("urbanization_smod", _urbanization_smod(df["h3_cell"].to_list()), dtype=pl.Int16))
     if "unbuildable_share" not in df.columns and "h3_cell" in df.columns:   # parks, water, protected land, forest (PTLOS_LANDUSE_CELLS)
-        from ..stats import unbuildable_for_cells
+        from transitlos.stats.potential import unbuildable_for_cells
 
         ub = unbuildable_for_cells(df["h3_cell"].to_list())
         if ub is not None:
             df = df.with_columns(pl.Series("unbuildable_share", ub))
-    df = _add_pop_jobs_columns_polars(df)
+    df = _add_pop_workplaces_columns_polars(df)
     df = _add_derived_density_columns_polars(df)
     df = _add_worldpop_outside_census_columns_polars(df)
     df = _finalize_population_columns_polars(df, uses_census, worldpop_only_population)
@@ -249,7 +249,7 @@ def build_h3_by_resolution(
             )
         # Filter before `equity_flag` so empty cells do not distort its fit.
         grid = filter_populated(grid, positive_only=True)
-        # Population+jobs density where jobs exist.
+        # Population+workplaces density where workplaces exist.
         pop_col = _population_column(grid)
         grid["equity_flag"] = equity_flag(
             grid[development_density_column(grid)].to_numpy(),
@@ -434,8 +434,8 @@ def _run_tile_stage2(
     resolutions: List[int], staging_by_res: Dict[int, List[tuple]], uses_census: bool, thresholds_by_res: dict,
     output_dir: str, densities_by_res: dict, use_pool: bool, workers: Optional[int],
 ) -> tuple:
-    """Run stage 2 per (tile, resolution); returns (jobs, final paths)."""
-    stage2_jobs = [
+    """Run stage 2 per (tile, resolution); returns (workplaces, final paths)."""
+    stage2_workplaces = [
         (tile_id, res, path)
         for res in resolutions
         for tile_id, path in staging_by_res[res]
@@ -451,16 +451,16 @@ def _run_tile_stage2(
                     _h3_tile_stage2_worker,
                     path, tile_id, res, uses_census, thresholds_by_res[res], output_dir, densities_by_res[res],
                 )
-                for tile_id, res, path in stage2_jobs
+                for tile_id, res, path in stage2_workplaces
             ]
             final_paths = [f.result() for f in futures]
     else:
         final_paths = [
             _h3_tile_stage2_worker(path, tile_id, res, uses_census, thresholds_by_res[res], output_dir, densities_by_res[res])
-            for tile_id, res, path in stage2_jobs
+            for tile_id, res, path in stage2_workplaces
         ]
 
-    return stage2_jobs, final_paths
+    return stage2_workplaces, final_paths
 
 
 def build_h3_by_resolution_chunked(
@@ -528,11 +528,11 @@ def build_h3_by_resolution_chunked(
     )
     thresholds_by_res = _tile_thresholds(resolutions, staging_by_res)
     densities_by_res = _tile_densities(resolutions, staging_by_res, staging_dir)
-    stage2_jobs, final_paths = _run_tile_stage2(
+    stage2_workplaces, final_paths = _run_tile_stage2(
         resolutions, staging_by_res, uses_census, thresholds_by_res, output_dir, densities_by_res, use_pool, workers,
     )
 
-    for (tile_id, res, _path), final_path in zip(stage2_jobs, final_paths):
+    for (tile_id, res, _path), final_path in zip(stage2_workplaces, final_paths):
         by_resolution[res].append(final_path)
 
     try:

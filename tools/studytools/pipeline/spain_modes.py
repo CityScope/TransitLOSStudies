@@ -21,18 +21,21 @@ MEASURES = {
 
 
 def join_mode_shares(h3_grid: gpd.GeoDataFrame, cache_dir: str | Path) -> gpd.GeoDataFrame:
-    """``h3_grid`` with the Spain mode-share columns added (a source or measure that cannot be loaded is skipped with a message)."""
+    """``h3_grid`` with the Spain mode-share columns added.
+
+    Raises:
+        RuntimeError: No source has the transit share.
+    """
     from pycensus import compose
     from pycensus.transport.mobility.regions.spain import transit_share
 
     cells = h3_grid["h3_cell"].to_numpy()
     out = [h3_grid]
     for measure, name in MEASURES.items():
-        try:
-            layers = transit_share.layers(cache_dir=str(cache_dir), measure=measure)
-            if layers:
-                col = compose.common_column(name, layers, cells, cache_dir=str(cache_dir)).set_axis(h3_grid.index)
-                out.append(col if name in WITH_POLYGON_INFO else col.drop(columns=[c for c in col.columns if c.endswith(("_polygon_type", "_survey_date"))]))
-        except Exception as exc:  # noqa: BLE001 - a missing source must not stop the census
-            print(f"[pipeline] skipping Spain {measure} share: {exc}", flush=True)
-    return pd.concat(out, axis=1) if len(out) > 1 else h3_grid
+        layers = transit_share.layers(cache_dir=str(cache_dir), measure=measure)
+        if layers:
+            col = compose.common_column(name, layers, cells).set_axis(h3_grid.index)
+            out.append(col if name in WITH_POLYGON_INFO else col.drop(columns=[c for c in col.columns if c.endswith(("_polygon_type", "_survey_date"))]))
+        elif measure == "transit_motorized":
+            raise RuntimeError("no transit share source of Spain could be loaded")
+    return pd.concat(out, axis=1)

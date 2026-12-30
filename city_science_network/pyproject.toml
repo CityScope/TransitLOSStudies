@@ -2,7 +2,7 @@
 name = "city-science-network"
 version = "0.1.0"
 description = "Transit level-of-service maps of eleven cities, of Spain and of the US counties."
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 license = "EUPL-1.2"
 authors = [
     { name = "Miguel Ureña Pliego" }
@@ -33,7 +33,7 @@ dependencies = [
 [project.optional-dependencies]
 gpu = ["cupy-cuda12x>=13.0"]                   # optional: everything also runs on the CPU
 rapids = ["cudf-cu12", "cugraph-cu12"]         # own environment; TRANSITLOS_RAPIDS_PYTHON points to its python
-checks = ["playwright>=1.40", "pillow>=10.0"]  # checks/ of finished pages
+checks = ["playwright>=1.40", "pillow>=10.0"]  # checks of finished pages (fancymaps.testing)
 test = ["pytest>=8.0"]
 
 [tool.uv]

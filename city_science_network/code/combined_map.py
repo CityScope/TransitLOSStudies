@@ -25,7 +25,6 @@ except ImportError:
 
 from transitlos.map import build_download_panel_block
 # The per-city stats panel's parts, re-pointed at the selected city's data.
-from transitlos.map.build import _POPUP_ABS_TO_REL
 from transitlos.map.build import _stats_panel_helper_js
 from transitlos.map.build import _stats_panel_html
 from transitlos.map.build import _stats_panel_js
@@ -57,7 +56,7 @@ WEIGHT_COLUMN_CANDIDATES = (
     ("laborForce", "Labor force"),
     ("employedResidents", "Employed residents"),
     ("unemployedResidents", "Unemployed residents"),
-    ("workplaceJobs", "Workplaces"),
+    ("workplaces", "Workplaces"),
     ("carCommuters", "Car commuters"),
     ("publicTransportCommuters", "Public transport commuters"),
     ("walkCommuters", "Walk commuters"),
@@ -72,7 +71,7 @@ WEIGHT_COLUMN_CANDIDATES = (
     ("ethnoculturalMinority", "Minority-ethnicity population"),
     ("religiousPopulation", "Religious population"),
     ("minorityReligionPopulation", "Minority-religion population"),
-    ("populationAndJobs", "Population and workplaces"),
+    ("populationAndWorkplaces", "Population and workplaces"),
     ("worldpop_malePopulation", "Male population (WorldPop)"),
     ("worldpop_femalePopulation", "Female population (WorldPop)"),
     ("worldpop_under18Population", "Population under 18 (WorldPop)"),
@@ -86,12 +85,12 @@ WEIGHT_COLUMN_CANDIDATES = (
 # Initial Regression/ANOVA columns; the page replaces them with the keys of the selected city's data.
 ANOVA_REGRESSION_COLUMNS = (
     ("pop_density", "Population density"),
-    ("pop_jobs_density", "Population + jobs density"),
+    ("pop_workplaces_density", "Population + workplaces density"),
     ("population_density", "Population density (census)"),
     ("worldpop_population_density", "Population density (WorldPop)"),
-    ("jobs_density", "Jobs density"),
-    ("jobs_and_population_density", "Jobs + population density"),
-    ("jobs_share", "Jobs share"),
+    ("workplaces_density", "Workplaces density"),
+    ("workplaces_and_population_density", "Workplaces + population density"),
+    ("workplaces_share", "Workplaces share"),
 )
 
 
@@ -353,7 +352,6 @@ def build_combined_map(out_path: Path | None = None) -> Path:
         initial_key_json=json.dumps(cities[0]["key"]),
         dropdown_options=dropdown_options,
         cities_json=json.dumps(cities),
-        abs_to_rel_json=json.dumps(_POPUP_ABS_TO_REL),
     )
     # Not through `.format()`: these blocks contain braces.
     html = html.replace("<!--STATS_PANEL-->", stats_panel_block_html)

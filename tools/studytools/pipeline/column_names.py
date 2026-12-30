@@ -1,4 +1,4 @@
-"""Names of the population, jobs and canonical census columns."""
+"""Names of the population, workplaces and canonical census columns."""
 from __future__ import annotations
 
 import json
@@ -9,7 +9,7 @@ import pandas as pd
 from .base import (
     _census_population_column,
     CENSUS_COLUMN_PREFIXES,
-    JOBS_COLUMN_CANDIDATES,
+    WORKPLACES_COLUMN_CANDIDATES,
     US_LAST_ELECTION_COLUMNS,
     _CENSUS_RATE_SUBSTRINGS,
     _RATE_COLUMNS,
@@ -20,28 +20,38 @@ from .shares import (
 )
 
 
-# A jobs column, when present, adds `pop_jobs_total` (absolute) and `pop_jobs_density` (per km2).
+# A workplaces column, when present, adds `pop_workplaces_total` (absolute) and `pop_workplaces_density` (per km2).
 # The map tells absolute from relative fields by these names.
 
-POP_JOBS_TOTAL_COLUMN = "pop_jobs_total"
-GLOBAL_WORKPLACES_COLUMN = "workplaceJobs"  # global schema name
-GLOBAL_POP_AND_WORKPLACES_COLUMN = "populationAndJobs"  # global schema name
-POP_JOBS_DENSITY_COLUMN = "pop_jobs_density"
+POP_WORKPLACES_TOTAL_COLUMN = "pop_workplaces_total"
+GLOBAL_WORKPLACES_COLUMN = "workplaces"  # global schema name
+GLOBAL_POP_AND_WORKPLACES_COLUMN = "populationAndWorkplaces"  # global schema name
+POP_WORKPLACES_DENSITY_COLUMN = "pop_workplaces_density"
 WORLDPOP_RESIDENTS_COLUMN = "worldpop_residents"
 
 # Cities whose map `population` is WorldPop, not census.
 WORLDPOP_ONLY_POPULATION_CITIES = frozenset({"beerseba", "shanghai", "andorra"})
 
 
-def jobs_column(gdf: pd.DataFrame) -> Optional[str]:
-    """The jobs count column (`JOBS_COLUMN_CANDIDATES` or a `_jobs_total` name), or None."""
-    for col in JOBS_COLUMN_CANDIDATES:
+def workplaces_column(gdf: pd.DataFrame) -> Optional[str]:
+    """The workplaces count column (`WORKPLACES_COLUMN_CANDIDATES` or a `_workplaces_total` name), or None."""
+    for col in WORKPLACES_COLUMN_CANDIDATES:
         if col in gdf.columns:
             return col
     for col in gdf.columns:
-        if isinstance(col, str) and (col.endswith("_jobs_total") or col.endswith("JobsTotal")):
+        if isinstance(col, str) and (col.endswith("_workplaces_total") or col.endswith("Workplaces")):
             return col
     return None
+
+
+#: Workplaces published by block; the others are by municipality, too coarse to be added to the people of a cell.
+FINE_WORKPLACES = ("lodes_wac_workplaces", "statcan_workplaces")
+
+
+def fine_workplaces_column(gdf: pd.DataFrame) -> Optional[str]:
+    """The workplaces column when its source is finer than the municipality, else None."""
+    return next((c for c in FINE_WORKPLACES if c in gdf.columns), None)
+
 
 # Cache of the global schema names.
 _GLOBAL_SCHEMA_FEATURE_NAMES_CACHE: Optional[frozenset[str]] = None
@@ -207,16 +217,16 @@ def _worldpop_population_column(gdf: pd.DataFrame) -> Optional[str]:
 
 
 def population_filter_column(gdf: pd.DataFrame) -> Optional[str]:
-    """Column deciding whether a unit is shown: population+jobs, else population, else None."""
-    if POP_JOBS_TOTAL_COLUMN in gdf.columns:
-        return POP_JOBS_TOTAL_COLUMN
+    """Column deciding whether a unit is shown: population+workplaces, else population, else None."""
+    if POP_WORKPLACES_TOTAL_COLUMN in gdf.columns:
+        return POP_WORKPLACES_TOTAL_COLUMN
     return _population_column(gdf)
 
 
 def development_density_column(gdf: pd.DataFrame) -> str:
-    """Density of `equity_flag`: population+jobs when present, else `pop_density`."""
-    if POP_JOBS_DENSITY_COLUMN in gdf.columns:
-        return POP_JOBS_DENSITY_COLUMN
+    """Density of `equity_flag`: population+workplaces when present, else `pop_density`."""
+    if POP_WORKPLACES_DENSITY_COLUMN in gdf.columns:
+        return POP_WORKPLACES_DENSITY_COLUMN
     return "pop_density"
 
 # Weight columns of the cross-city ranking: absolute counts with global-schema names.
@@ -238,7 +248,7 @@ WEIGHT_COLUMN_CANDIDATES: tuple[tuple[str, str], ...] = (
     ("laborForce", "Labor force"),
     ("employedResidents", "Employed residents"),
     ("unemployedResidents", "Unemployed residents"),
-    ("workplaceJobs", "Workplaces"),
+    ("workplaces", "Workplaces"),
     ("carCommuters", "Car commuters"),
     ("publicTransportCommuters", "Public transport commuters"),
     ("walkCommuters", "Walk commuters"),
@@ -253,7 +263,7 @@ WEIGHT_COLUMN_CANDIDATES: tuple[tuple[str, str], ...] = (
     ("ethnoculturalMinority", "Minority-ethnicity population"),
     ("religiousPopulation", "Religious population"),
     ("minorityReligionPopulation", "Minority-religion population"),
-    ("populationAndJobs", "Population and workplaces"),
+    ("populationAndWorkplaces", "Population and workplaces"),
     ("worldpop_malePopulation", "Male population (WorldPop)"),
     ("worldpop_femalePopulation", "Female population (WorldPop)"),
     ("worldpop_under18Population", "Population under 18 (WorldPop)"),

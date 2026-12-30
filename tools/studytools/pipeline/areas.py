@@ -42,8 +42,9 @@ def _load_area_unions(city_dir: Path) -> dict | None:
     """`{area key: geometry (EPSG:4326)}` of the four analysis areas, None when a file is missing."""
     if not all((city_dir / f).is_file() for f in AREA_FILES.values()):
         return None
-    from ..area_geom import one_piece
-    return {k: one_piece(gpd.read_file(city_dir / f).to_crs(4326).union_all(), city_dir.name) for k, f in AREA_FILES.items()}
+    from geohierarchy.outlines import one_piece
+    from ..area_geom import city_cut
+    return {k: one_piece(gpd.read_file(city_dir / f).to_crs(4326).union_all(), city_cut(city_dir.name)) for k, f in AREA_FILES.items()}
 
 
 def _area_masks(h3_cells: pd.Series, unions: dict) -> dict:
@@ -140,7 +141,8 @@ def write_area_outlines(city_dir: Path) -> None:
 
     from transitlos.map.metro_areas import metro_lines_geojson
 
-    from ..area_geom import land_cover, land_outline, outline_geom
+    from geohierarchy.outlines import land_outline, outline
+    from ..area_geom import city_cut, land_cover
 
     res = city_dir / "results"
     res.mkdir(parents=True, exist_ok=True)
@@ -149,7 +151,7 @@ def write_area_outlines(city_dir: Path) -> None:
     def drawn(key: str) -> shapely.Geometry:
         """Outline geometry of one area."""
         g = gpd.read_file(city_dir / AREA_FILES[key]).to_crs(4326).union_all()
-        return land_outline(g, land, city_dir.name) if key in ("official", "municipality") and land is not None else outline_geom(g, city_dir.name)
+        return land_outline(g, land, city_cut(city_dir.name)) if key in ("official", "municipality") and land is not None else outline(g, city_cut(city_dir.name))
 
     for fname, groups in (("area_lines_un", (("metro", "UN metro area"), ("core", "UN urban core"))),
                           ("area_lines_official", (("official", "Region"), ("municipality", "Municipality")))):
@@ -178,8 +180,9 @@ def _inject_area_outlines(city_dir: Path) -> None:
                               ("area_lines_official", (("official", "Region"), ("municipality", "Municipality")))):
             parts = []
             for key, name in groups:
-                from ..area_geom import outline_geom
-                g = gpd.GeoDataFrame({"name": [name]}, geometry=[outline_geom(gpd.read_file(city_dir / AREA_FILES[key]).to_crs(4326).union_all(), city_dir.name)], crs=4326)
+                from geohierarchy.outlines import outline
+                from ..area_geom import city_cut
+                g = gpd.GeoDataFrame({"name": [name]}, geometry=[outline(gpd.read_file(city_dir / AREA_FILES[key]).to_crs(4326).union_all(), city_cut(city_dir.name))], crs=4326)
                 parts.append(g[["name", "geometry"]])
             gdf = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), crs=4326)
             (res / f"{fname}.geojson").write_text(_json.dumps(metro_lines_geojson(gdf, tolerance_deg=0.0003)), encoding="utf-8")
@@ -187,8 +190,9 @@ def _inject_area_outlines(city_dir: Path) -> None:
         from shapely.geometry import box as _box
         from shapely.geometry import mapping as _mapping
         for key, fname in (("metro", "area_mask_un"), ("official", "area_mask_official")):
-            from ..area_geom import outline_geom
-            g_ = outline_geom(gpd.read_file(city_dir / AREA_FILES[key]).to_crs(4326).union_all(), city_dir.name).simplify(0.0003)
+            from geohierarchy.outlines import outline
+            from ..area_geom import city_cut
+            g_ = outline(gpd.read_file(city_dir / AREA_FILES[key]).to_crs(4326).union_all(), city_cut(city_dir.name)).simplify(0.0003)
             inv = _box(-179.9, -85.0, 179.9, 85.0).difference(g_)
             (res / f"{fname}.geojson").write_text(_json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {}, "geometry": _mapping(inv)}]}), encoding="utf-8")
         html_path = city_dir / "map.html"
@@ -224,8 +228,8 @@ AREA_OUTLINES_JS = r"""
       function L(suf, name, layout, paint) { if (!m.getLayer(id + suf)) m.addLayer({id: id + suf, type: 'line', source: id, filter: ['==', ['get', 'name'], name], layout: Object.assign({}, layout, vis), paint: paint}, before); }
       L('_solid_halo', SOLID[g], {'line-join': 'round'}, {'line-color': '#ffffff', 'line-opacity': 0.8, 'line-width': 4});
       L('_solid', SOLID[g], {'line-join': 'round'}, {'line-color': '#1f2937', 'line-width': 1.6});
-      L('_dot_halo', DOT[g], {'line-cap': 'round', 'line-join': 'round'}, {'line-color': '#ffffff', 'line-opacity': 0.85, 'line-width': 5});
-      L('_dot', DOT[g], {'line-cap': 'round', 'line-join': 'round'}, {'line-color': '#000000', 'line-width': 2.6, 'line-dasharray': [0.01, 1.9]});
+      L('_dot_halo', DOT[g], {'line-join': 'round'}, {'line-color': '#ffffff', 'line-opacity': 0.85, 'line-width': 4});
+      L('_dot', DOT[g], {'line-join': 'round'}, {'line-color': '#1f2937', 'line-width': 1.6, 'line-dasharray': [4, 3]});
     });
   }
   function basemapStyle(map) {

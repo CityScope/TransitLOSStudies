@@ -1,8 +1,8 @@
-"""Density of residents plus jobs within each radius, for cities with jobs, added to ``results/stats_full.json``.
+"""Density of residents plus workplaces within each radius, for cities with workplaces, added to ``results/stats_full.json``.
 
-    python scoring/pop_jobs_density.py [city ...]     # then bake_stats.py <city>
+    python scoring/pop_workplaces_density.py [city ...]     # then bake_stats.py <city>
 
-From ``population`` and ``workplaceJobs`` of the res-9 downloads (``transitlos.access.neighbourhood``)."""
+From ``population`` and ``workplaces`` of the res-9 downloads (``transitlos.access.neighbourhood``)."""
 from __future__ import annotations
 
 import json
@@ -11,23 +11,24 @@ from pathlib import Path
 
 import pandas as pd
 from bake_stats import full_file
+from studytools.pipeline.column_names import FINE_WORKPLACES
 
 HERE = Path(__file__).resolve().parents[1]
 
 
 def table(city: str) -> pd.DataFrame | None:
-    """Res-9 cells with ``pop_jobs_total_per_km2_buffer_<radius>``; None without jobs."""
+    """Res-9 cells with ``pop_workplaces_total_per_km2_buffer_<radius>``; None without workplaces finer than the municipality."""
     import pyarrow.parquet as pq
     from transitlos.access import neighbourhood as nb
 
     f = HERE / city / "results" / "downloads" / "h3_res9.parquet"
-    if not f.is_file() or not {"population", "workplaceJobs"} <= set(pq.read_schema(f).names):
+    if not f.is_file() or not {"population", "workplaces"} <= (names := set(pq.read_schema(f).names)) or not names & set(FINE_WORKPLACES):
         return None
-    t = pd.read_parquet(f, columns=["h3_cell", "population", "workplaceJobs"]).drop_duplicates("h3_cell")
-    if not t["workplaceJobs"].fillna(0).sum() > 0:
+    t = pd.read_parquet(f, columns=["h3_cell", "population", "workplaces"]).drop_duplicates("h3_cell")
+    if not t["workplaces"].fillna(0).sum() > 0:
         return None
-    t[nb.POP_JOBS] = t["population"].fillna(0) + t["workplaceJobs"].fillna(0)
-    return nb.add_pop_jobs_densities(t)[["h3_cell", *nb.POP_JOBS_COLUMNS]]
+    t[nb.POP_WORKPLACES] = t["population"].fillna(0) + t["workplaces"].fillna(0)
+    return nb.add_pop_workplaces_densities(t)[["h3_cell", *nb.POP_WORKPLACES_COLUMNS]]
 
 
 def run(city: str) -> bool:

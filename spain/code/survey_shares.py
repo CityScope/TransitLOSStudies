@@ -4,6 +4,7 @@ Surveys are those of the fit (``data/national_fit``). Share: transit / (transit 
 """
 from __future__ import annotations
 
+import functools
 import logging
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ import shapely
 from country_spec import HERE, SPAIN
 from geohierarchy.h3_vector import cell_centres, cell_text
 from landuse import EXTRACTS
-from transitlos.country import ranking, share_points
+from transitlos.country import packs, ranking, share_points
 from transitlos.country.tables import section_of
 from transitlos.scoring import share_groups
 from transitlos.web import area_names
@@ -73,10 +74,22 @@ def add(chunks: Path) -> None:
     ranking.add_shares(SPAIN, chunks, cells, missing(cells), coarse())
 
 
+def _names(areas: gpd.GeoDataFrame, ids: np.ndarray, of: np.ndarray, people: np.ndarray, places: gpd.GeoDataFrame, towns: gpd.GeoDataFrame) -> list:
+    """Name of every survey area: its municipality, with the neighbourhood for smaller areas."""
+    lat, lon = cell_centres(ids)
+    at = gpd.GeoSeries(gpd.points_from_xy(lon, lat), crs=4326).to_crs(SPAIN.metric_crs)
+    text = area_names.describe(np.column_stack([at.x, at.y]), people, of, len(areas), places, towns)
+    for i in np.flatnonzero(areas["level"].to_numpy() == "Municipality"):
+        hit = towns[towns.contains(areas.geometry.iloc[[i]].to_crs(towns.crs).representative_point().iloc[0])]
+        text[i] = hit["name"].iloc[0] if len(hit) else ""
+    return text
+
+
 def points(out: Path) -> None:
     """The survey areas used in the fit with their mean level of service, for the graph of the Scoring tab (``transitlos.country.share_points``), and the names of the places of Spain for the cards of its dots."""
     places, towns = (pd.concat(t, ignore_index=True).to_crs(SPAIN.metric_crs) for t in zip(*(area_names.load_names(None, f, (8,)) for f in EXTRACTS if f.is_file())))
     area_names.write_places(out / SPAIN.web / "places.json", places, towns)
+    packs.share_levels(SPAIN, out, functools.partial(_names, places=places, towns=towns))      # again, with the areas' names
     used, parts = pl.read_parquet(DATA / "units_used.parquet").with_row_index("unit").with_columns(pl.col("unit").cast(pl.Int32)), []
     cells = unit_rules.cells().filter((pl.col("unit") >= 0) & (pl.col("pop") > 0)).with_columns(pl.col("id").pipe(lambda c: c.map_batches(lambda x: pl.Series(cell_text(x.to_numpy())), return_dtype=pl.String)).alias("h3"))
     for code in SPAIN.finished([c for c in used["place"].unique(maintain_order=True)]):

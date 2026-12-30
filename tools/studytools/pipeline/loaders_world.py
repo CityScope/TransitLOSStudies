@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 import geopandas as gpd
+import pandas as pd
 
 from .base import (
     _CENSUS_SKIP,
@@ -15,7 +16,7 @@ from .base import (
 )
 
 
-# Every field of pycensus `inegi/schema.json`; INEGI has no race or workplace-jobs source.
+# Every field of pycensus `inegi/schema.json`; INEGI has no race or workplace-workplaces source.
 # Names are the global schema ones where an exact equivalent exists.
 INEGI_KEEP_COLUMNS = {
     "inegi_population",
@@ -177,8 +178,6 @@ def _israel_census_loader(aoi: Any, states: Any, level: str, cache_dir: Any) -> 
             from pycensus.society.elections.regions.israel.knesset import load_knesset
 
             localities = sorted({int(str(g)[:4]) for g in gdf["GEOID"]})[:50]
-            import pandas as pd
-
             parts = []
             for loc in localities:   # per locality: one without data must not sink the rest
                 try:

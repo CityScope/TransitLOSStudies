@@ -23,7 +23,7 @@ def main() -> None:
     """Runs the fit or, with ``invented``, the recovery test."""
     fit, table = RESULTS / "national.json", RESULTS / "invented.txt"
     if sys.argv[1:] == ["invented"]:
-        national.invented(DATA, table)
+        national.invented(DATA, table, cap=json.loads(fit.read_text())["curves"]["top"])
     else:
         national.run(DATA, RESULTS, NAME)
     if table.is_file():

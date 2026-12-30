@@ -27,7 +27,7 @@ def _synthetic_grid(n=40):
         "h3_cell": cells,
         "population": rng.uniform(0, 500, len(cells)).round(1),
         "level_of_service": rng.uniform(0, 1, len(cells)).round(3),
-        "jobs": rng.uniform(0, 300, len(cells)).round(1),
+        "lodes_wac_workplaces": rng.uniform(0, 300, len(cells)).round(1),
     })
 
 

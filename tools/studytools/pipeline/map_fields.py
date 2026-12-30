@@ -16,7 +16,7 @@ from .base import (
     _is_rate_col,
 )
 from .column_names import (
-    POP_JOBS_DENSITY_COLUMN,
+    POP_WORKPLACES_DENSITY_COLUMN,
     _census_columns,
     _source_population_column,
 )
@@ -326,8 +326,8 @@ MAP_FIELD_EXCLUDE = frozenset({"area_m2"})
 
 def _map_field_rank(col: str) -> int:
     """Sort rank of a column in the map selectors (lower = offered first)."""
-    if col == POP_JOBS_DENSITY_COLUMN:
-        # Residents + jobs density outranks `pop_density`.
+    if col == POP_WORKPLACES_DENSITY_COLUMN:
+        # Residents + workplaces density outranks `pop_density`.
         return 0
     if col == "pop_density":
         return 1
@@ -363,7 +363,7 @@ def _order_map_fields(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
 
 
 def _apply_map_field_policy() -> None:
-    """Keep `MAP_FIELD_EXCLUDE` out of the map selectors and prefer pop+jobs density for circle size.
+    """Keep `MAP_FIELD_EXCLUDE` out of the map selectors and prefer pop+workplaces density for circle size.
 
     Idempotent monkeypatch of `transitlos.map.build`.
     """
@@ -371,12 +371,12 @@ def _apply_map_field_policy() -> None:
 
     _map_build._FIELD_EXCLUDE = set(_map_build._FIELD_EXCLUDE) | set(MAP_FIELD_EXCLUDE)
 
-    # Circle size default is hard-coded in `build.py`: wrap the two emitters to prefer `pop_jobs_density`.
+    # Circle size default is hard-coded in `build.py`: wrap the two emitters to prefer `pop_workplaces_density`.
     _original_control_panel_html = _map_build._control_panel_html
     _original_control_panel_js = _map_build._control_panel_js
     _preferred: dict[str, Optional[str]] = {"circle_field": None}
 
-    def _control_panel_html_preferring_pop_jobs(
+    def _control_panel_html_preferring_pop_workplaces(
         circle_fields: list, opacity_fields: list, default_circle_field: Optional[str] = None,
     ) -> str:
         # The default stays the one of the build (population).
@@ -384,7 +384,7 @@ def _apply_map_field_policy() -> None:
         _preferred["circle_field"] = default_circle_field
         return _original_control_panel_html(circle_fields, opacity_fields, default_circle_field)
 
-    def _control_panel_js_preferring_pop_jobs(
+    def _control_panel_js_preferring_pop_workplaces(
         map_var: str, default_circle_field: Optional[str], *args: Any, **kwargs: Any,
     ) -> str:
         # Runs after the html call above.
@@ -393,8 +393,8 @@ def _apply_map_field_policy() -> None:
             default_circle_field = _preferred["circle_field"]
         return _original_control_panel_js(map_var, default_circle_field, *args, **kwargs)
 
-    _map_build._control_panel_html = _control_panel_html_preferring_pop_jobs
-    _map_build._control_panel_js = _control_panel_js_preferring_pop_jobs
+    _map_build._control_panel_html = _control_panel_html_preferring_pop_workplaces
+    _map_build._control_panel_js = _control_panel_js_preferring_pop_workplaces
 
 
 def _ensure_worldpop_shares(h3_by_resolution: dict) -> list:

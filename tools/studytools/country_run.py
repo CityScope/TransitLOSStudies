@@ -106,7 +106,7 @@ def run_all(spec: object, script: Path, codes: Sequence[str], parallel: int = 3)
     Raises:
         SystemExit: A phase failed.
     """
-    from .memsched import Job, run_jobs
+    from transitlos.country.memsched import Job, run_jobs
 
     os.environ.setdefault("PYTHONUTF8", "1")   # background scopes may have no UTF-8 locale
     cmd, here = lambda *a: [sys.executable, "-u", str(script), *a], Path(script).resolve().parent
@@ -116,11 +116,11 @@ def run_all(spec: object, script: Path, codes: Sequence[str], parallel: int = 3)
         """Run one step for the units without the file ``done``."""
         jobs = [Job(f"{name}_{c}", cmd(name, c), memory_gb) for c in codes if not skip(c) and not spec.unit(c).joinpath(*done).exists()]
         print(f"phase {name}: {len(jobs)} units", flush=True)
-        failed = run_jobs(jobs, cwd=here, log_dir=here / f"logs_{name}", max_parallel=parallel) if jobs else []
+        failed = run_jobs(jobs, cwd=here, log_dir=here / f"logs_{name}", max_parallel=parallel, peaks=Path(__file__).resolve().parents[2] / "peaks.json") if jobs else []
         if failed:
             raise SystemExit(f"phase {name} failed for {failed}: re-run after fixing (finished units are skipped)")
 
-    phase("pipeline", 25.0, PIPELINE_DONE)
+    phase("pipeline", 16.0, PIPELINE_DONE)
     if not (spec.scoring / "stations.parquet").exists():
         subprocess.run(cmd("national"), cwd=here, check=True)
     phase("part", 8.0, ("scoring", "part.parquet"))

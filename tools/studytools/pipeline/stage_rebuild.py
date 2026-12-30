@@ -113,11 +113,11 @@ def _rejoin_census(h3_grid: gpd.GeoDataFrame, city_dir: Path, config: CityConfig
     )
     print(f"[pipeline:{config.key}] joining decennial race/ethnicity attributes")
     h3_grid = _join_polygon_stats_lightweight(_join_race, h3_grid, aoi_gdf, config.census_states, census_dir, country=config.country)
-    print(f"[pipeline:{config.key}] joining LODES WAC jobs-by-workplace counts")
+    print(f"[pipeline:{config.key}] joining LODES WAC workplaces counts")
     try:
         h3_grid = _join_polygon_stats_lightweight(_join_jobs, h3_grid, aoi_gdf, config.census_states, census_dir, country=config.country)
     except Exception as exc:  # pragma: no cover - LODES availability varies by state/year
-        print(f"[pipeline] skipping LODES jobs join: {exc}")
+        print(f"[pipeline] skipping LODES workplaces join: {exc}")
     h3_grid = _rename_canonical_columns(h3_grid)
     h3_grid = _prune_cells_without_people(h3_grid, config)
 
@@ -267,7 +267,7 @@ def _recompute_map_inputs(city_dir: Path, config: CityConfig, params: StudyParam
     routes_lines_gdf = build_route_lines(
         [p for p in sorted((city_dir / "gtfs").iterdir()) if p.is_dir()], aoi=aoi_gdf, exclude_no_shape_routes=False,
     )
-    map_routes_gdf = _map_routes_gdf_for_display(routes_lines_gdf)
+    map_routes_gdf = _map_routes_gdf_for_display(routes_lines_gdf, city_dir)
     print(f"[pipeline:{config.key}]  -> {len(routes_lines_gdf)} route lines")
 
     for _frames in (h3_by_resolution, census_by_level or {}):   # the built-surface vs census columns in the downloads too
@@ -380,7 +380,7 @@ def rebuild_map_only(
         print(f"[pipeline:{config.key}] style-only: reusing cached H3-resample/census-geometry/routes/downloads (pure I/O, no recompute)")
         h3_by_resolution, census_by_level, stats_grid, routes_lines_gdf, stats_core_mask = checkpoint
         refresh_landuse_flags(h3_by_resolution, city_dir)
-        map_routes_gdf = _map_routes_gdf_for_display(routes_lines_gdf)
+        map_routes_gdf = _map_routes_gdf_for_display(routes_lines_gdf, city_dir)
         downloads_manifest = json.loads(downloads_manifest_path.read_text())
     else:
         if style_only:

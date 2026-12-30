@@ -11,12 +11,17 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from geohierarchy.h3_vector import parent_rows
 
+if TYPE_CHECKING:
+    import pandas as pd
+
 HERE = Path(__file__).resolve().parents[1]
 COARSE_ZOOM = 11     # census levels up to this zoom; also in potflags.js
+MAX_MARKERS = 500_000
 
 
 def aggregate(cells: list, ids: np.ndarray, pop: np.ndarray, los: dict, columns: dict) -> dict:
@@ -137,7 +142,7 @@ def run(city: str, ids: np.ndarray, pop: np.ndarray, los: dict, columns: dict) -
         return {}
     data = json.loads(src.read_text(encoding="utf-8"))   # older files may hold NaN
     new, info = _sample_areas(res, data, ids, pop, los, columns)
-    info["markers"] = markers(city, [data[a] for a in sorted(new, key=lambda a: a != "metro")])
+    info["markers"] = markers(city, data["metro" if "metro" in new else next(iter(new))])
     presets = json.loads((HERE / city / "presets.json").read_text(encoding="utf-8")) if (HERE / city / "presets.json").is_file() else []
     if presets:   # the rows that score the statistics under any other scoring
         from transitlos.web import sample_pack
@@ -170,18 +175,51 @@ def compare(city: str, areas: dict) -> None:
     page_data.compare_file(HERE / city, areas, keep, COUNTRY2, {a: (v or {}).get("correlation") for a, v in lit.items()})
 
 
-def markers(city: str, areas: list) -> int:
-    """Write ``web/<city>/markers.bin.gz``, the inhabited cells for the potential borders."""
+def marker_table(city: str) -> Path:
+    """The map table of the potential borders: H3 level 10, or 9 where the page could not hold that many cells."""
+    import pandas as pd
+
+    fine, coarse = (HERE / city / "results" / "map_inputs_checkpoint" / f"h3_res{r}.parquet" for r in (10, 9))
+    return fine if fine.is_file() and int((pd.read_parquet(fine, columns=["population"])["population"] > 0).sum()) <= MAX_MARKERS else coarse
+
+
+def curve_density(city: str, d: pd.DataFrame, field: str) -> pd.DataFrame:
+    """The map table with the density ``field`` of the statistics (H3 level 9, which the density curve is made of) and, where it counts workplaces, that of people and workplaces in the cell itself."""
+    import pandas as pd
+    from geohierarchy.h3_vector import cell_areas, cell_ids, cell_text, parents
+    from pop_workplaces_density import table
+    from transitlos.access import neighbourhood as nb
+
+    workplaces = field in nb.POP_WORKPLACES_COLUMNS
+    t = table(city) if workplaces else pd.read_parquet(HERE / city / "results" / "map_inputs_checkpoint" / "h3_res9.parquet", columns=["h3_cell", field])
+    ids = cell_ids(d["h3_cell"])
+    d = d.assign(**{field: t.drop_duplicates("h3_cell").set_index("h3_cell")[field].reindex(cell_text(parents(ids, 9))).to_numpy()})
+    if workplaces and "pop_workplaces_density" not in d:
+        d["pop_workplaces_density"] = (d["population"].fillna(0) + d["workplaces"].fillna(0)) / cell_areas(ids)
+    return d
+
+
+def markers(city: str, area: dict) -> int:
+    """Write ``web/<city>/markers.bin.gz``, the inhabited cells for the potential borders.
+
+    Args:
+        city: City folder name.
+        area: Statistics of the city, whose density curve the borders follow.
+
+    Returns:
+        The number of cells.
+    """
     import pandas as pd
     from transitlos.map.build.stats_payload import OWN_DENSITY
     from transitlos.web import marker_cells
 
-    field = (areas[0].get("equity_curve") or {}).get("field")
+    field = (area.get("equity_curve") or {}).get("field")
     if not field:
         return 0
-    own = next((c for c in OWN_DENSITY.get(field, ()) if c in areas[0]), None)
-    cols = {"density": field, "own_density": own or field, **{c: c for c in marker_cells.CITY_COLUMNS[2:]}}
-    d = pd.concat([pd.DataFrame({"h3_cell": a["h3_cell"], **{k: a[c] for k, c in cols.items() if c in a}}) for a in areas], ignore_index=True)
+    d = curve_density(city, pd.read_parquet(marker_table(city)), field)
+    own = next((c for c in OWN_DENSITY.get(field, ()) if c in d), field)
+    land = pd.read_parquet(HERE / city / "results" / "landuse_markers.parquet", columns=["h3_cell", "unbuildable_share"])
+    d = d[["h3_cell", *marker_cells.CITY_COLUMNS[2:5]]].assign(density=d[field], own_density=d[own]).merge(land, on="h3_cell", how="left")
     return marker_cells.write(HERE / city / "web" / city / "markers.bin.gz", d, marker_cells.CITY_COLUMNS, coarse_levels(city))
 
 

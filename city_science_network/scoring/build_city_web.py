@@ -24,12 +24,12 @@ MAP_OVERRIDES = ("stats_potential.js",)
 HERE = Path(__file__).resolve().parents[1]
 CITY_PRESET = Path(__file__).resolve().parent / "presets" / "city_score.json"   # from build_presets.py
 # column (first present of each group) -> label; population first: it weights coarser cells
-COUNTS = [(("census_residents", "population"), "Population"), (("workplaceJobs", "ba_jobsTotal", "lodes_wac_jobsTotal"), "Jobs"),
+COUNTS = [(("census_residents", "population"), "Population"), (("workplaces", "ba_workplaces", "lodes_wac_workplaces"), "Workplaces"),
           (("under18Population",), "Population under 18"), (("over65Population",), "Population 65+")]
 
 
 def cell_counts(city: str, ids: np.ndarray) -> pd.DataFrame:
-    """Population, jobs and age counts of the res-11 cells ``ids``; a coarser table is split evenly over children."""
+    """Population, workplaces and age counts of the res-11 cells ``ids``; a coarser table is split evenly over children."""
     import h3
     import pyarrow.parquet as pq
 
@@ -48,21 +48,26 @@ def cell_counts(city: str, ids: np.ndarray) -> pd.DataFrame:
 
 
 def raw_stop_names(city: str, pts: pd.DataFrame) -> pd.DataFrame:
-    """Stop names as written in the feeds' stops.txt (the loaded feed can lose non-Latin ones)."""
+    """Stop names as written in the feeds' stops.txt (the loaded feed can lose non-Latin ones), by id and place: feeds share ids."""
     import re
 
-    names: dict = {}
+    ids = [re.sub(r"_file_\d+$", "", str(i)) for i in pts["stop_id"]]
+    raw = []
     for f in sorted((HERE / city / "gtfs").glob("*/stops.txt")):
         try:
-            t = pd.read_csv(f, usecols=["stop_id", "stop_name"], dtype=str, keep_default_na=False)
+            raw.append(pd.read_csv(f, usecols=["stop_id", "stop_name", "stop_lat", "stop_lon"], dtype=str, keep_default_na=False))
         except (ValueError, OSError):
             continue
-        for i, n in zip(t.stop_id, t.stop_name):
-            if n.strip():
-                names.setdefault(i, n.strip())
+    if not raw:
+        return pts
+    t = pd.concat(raw, ignore_index=True)
+    t["stop_name"] = t["stop_name"].str.strip()
+    t["lat"], t["lon"] = pd.to_numeric(t["stop_lat"], errors="coerce"), pd.to_numeric(t["stop_lon"], errors="coerce")
+    q = pd.DataFrame({"row": range(len(pts)), "stop_id": ids, "y": pts["stop_lat"].to_numpy(float), "x": pts["stop_lon"].to_numpy(float)}).merge(t[t["stop_name"] != ""], on="stop_id")
+    q["d"] = np.hypot((q["lon"] - q["x"]) * np.cos(np.radians(q["y"])), q["lat"] - q["y"]) * 111_195.0
+    names = q[q["d"] < 200].sort_values("d", kind="stable").drop_duplicates("row").set_index("row")["stop_name"]
     pts = pts.copy()
-    raw = [names.get(re.sub(r"_file_\d+$", "", str(i))) for i in pts["stop_id"]]
-    pts["stop_name"] = [r if r else n for r, n in zip(raw, pts["stop_name"].astype(str))]
+    pts["stop_name"] = [names.get(i, n) for i, n in enumerate(pts["stop_name"].astype(str))]
     return pts
 
 
@@ -298,7 +303,10 @@ def _load_scoring(src: Path) -> tuple:
 
 
 def _kept_files(city: str, web_root: Path) -> tuple:
-    """Contents of the files a rebuild of ``web`` would delete (None when missing)."""
+    """Contents of the files a rebuild of ``web`` would delete (None when missing, or when the scoring is newer than the page: they belong to its old stations)."""
+    meta, scoring = web_root / city / "meta.json", HERE / city / "scoring" / "stop_profiles.parquet"
+    if not meta.is_file() or meta.stat().st_mtime < scoring.stat().st_mtime:
+        return None, None, None, None
     keep_ss = (web_root / city / "stats_scoring.json").read_bytes() if (web_root / city / "stats_scoring.json").is_file() else None   # from build_report.py
     keep_sc = (web_root / city / "stats_scenarios.json").read_bytes() if (web_root / city / "stats_scenarios.json").is_file() else None   # scenarios
     keep_sp = (web_root / city / "scen_pack.bin").read_bytes() if (web_root / city / "scen_pack.bin").is_file() else None   # from build_scen_pack.py
@@ -396,8 +404,10 @@ def _copy_scripts(city: str) -> None:
         copy_script(f, js)
     for f in MAP_OVERRIDES:   # override baked functions, no new bake needed
         shutil.copy2(Path(transitlos.__file__).parent / "map" / "js" / f, js / f)
-    for f in ("score_donut.js", "dotcard.js", "share_response.js", "share_curves.js", "score_colorby.js", "score_tab.js", "score_edit_ui.js", "score_edit.js", "score_scenarios.js", "score_3d.js", "score_rank.js", "score_costs.js", "score_config.js", "score_money.js", "score_scn_cfg.js", "score_stops.js", "score_persist.js", "first_bar.js"):
+    for f in ("score_donut.js", "dotcard.js", "share_response.js", "share_curves.js", "score_colorby.js", "score_tab.js", "score_edit_ui.js", "score_edit.js", "score_scenarios.js", "score_3d.js", "score_rank.js", "scenarios_tab.js", "score_costs.js", "score_config.js", "score_money.js", "score_scn_cfg.js", "score_stops.js", "score_persist.js", "first_bar.js"):
         shutil.copy2(TOOLS / f, js / f)
+    from transitlos.web import column_cfg
+    column_cfg.copy_scripts(js)
     import fancymaps
     shutil.copy2(Path(fancymaps.__file__).parent / "frontend" / "sampledb.js", js / "sample_db.js")   # browser sample store
     shutil.copy2(FRONTEND / "sdb_scoring.js", js / "sdb_scoring.js")
@@ -509,6 +519,11 @@ def _score_flags(city: str, _tv: int) -> str:
         bld += ', firstBar: ' + _fb.read_text().strip()   # top bar shown at once (topbar_values.py)
     bld += ', scoring: "web/' + city + '/scoring.json"'
     bld += ', statsScoring: "web/' + city + '/stats_scoring.json", statsScenarios: "web/' + city + '/stats_scenarios.json"'
+    f = HERE / city / "results" / "outcomes.parquet"
+    if f.is_file():
+        from transitlos.web.survey_areas import year_text
+        o = pd.read_parquet(f, columns=["year", "share_tc"])
+        bld += ', shareYear: ' + json.dumps(year_text(o.loc[o["share_tc"].notna(), "year"]))
     if (HERE / city / "map_tiles" / "terrain").is_dir():
         bld += ', terrain: "map_tiles/terrain", terrainMeta: ' + (HERE / city / "map_tiles" / "terrain" / "meta.json").read_text()
     return bld
@@ -523,7 +538,7 @@ def _injection(city: str, page: str, bld: str) -> str:
               '<script>window.I18N_CFG = {dir: "i18n"};</script><script src="js/i18n.js"></script><script src="js/mobile.js"></script><script src="js/panel.js"></script><script src="js/statsui.js"></script>\n'
               '<script src="js/first_bar.js"></script>\n'
               '<script src="js/busy.js"></script><script src="js/modesplit.js"></script><script src="js/score_money.js"></script><script src="js/score.js"></script><script src="js/share.js"></script><script src="js/editor.js"></script><script>window.__corrAllUrl=\'../corr_all.json\';</script><script src="js/score_donut.js"></script><script src="js/dotcard.js"></script><script src="js/share_response.js"></script><script src="js/share_curves.js"></script><script src="js/score_colorby.js"></script><script src="js/sample_db.js"></script><script src="js/sdb_scoring.js"></script><script src="js/score_tab.js"></script>\n'
-              '<script src="js/edit.js"></script><script src="js/score_edit_ui.js"></script><script src="js/score_edit.js"></script><script src="js/scenarios.js"></script><script src="js/score_scenarios.js"></script><script src="js/score_scn_cfg.js"></script><script src="js/score_stops.js"></script><script src="js/score_persist.js"></script><script src="js/score_costs.js"></script><script src="js/score_rank.js"></script><script src="js/score_3d.js"></script><script src="js/corfix.js"></script><script src="js/opfill.js"></script><script src="js/potcells.js"></script><script src="js/potflags.js"></script><script src="js/mapcards.js"></script><script src="js/corlive.js"></script><script src="js/live.js"></script><script src="js/compare.js"></script><script src="js/customplace.js"></script><script src="js/score_config.js"></script>' + "".join(f'<script src="js/{f}"></script>' for f in MAP_OVERRIDES) + "\n")
+              '<script src="js/edit.js"></script><script src="js/score_edit_ui.js"></script><script src="js/score_edit.js"></script><script src="js/scenarios.js"></script><script src="js/score_scenarios.js"></script><script src="js/score_scn_cfg.js"></script><script src="js/score_stops.js"></script><script src="js/score_persist.js"></script><script src="js/score_costs.js"></script><script src="js/score_rank.js"></script><script src="js/scenarios_tab.js"></script><script src="js/score_3d.js"></script><script src="js/corfix.js"></script><script src="js/opfill.js"></script><script src="js/potcells.js"></script><script src="js/potflags.js"></script><script src="js/mapcards.js"></script><script src="js/corlive.js"></script><script src="js/live.js"></script><script src="js/compare.js"></script><script src="js/customplace.js"></script><script src="js/score_config.js"></script>' + "".join(f'<script src="js/{f}"></script>' for f in MAP_OVERRIDES) + "\n")
     if (HERE / "ranking" / "ranking.json").is_file():   # Ranking tab (build_ranking.py)
         from transitlos.map.place_ranking import place_ranking_script
 
@@ -547,6 +562,7 @@ def _patch_compare(page: str) -> str:
 
 def _write_page(city: str, page: str, inject: str) -> Path:
     """Externalise the data, inject the scripts and write ``<city>/index.html``."""
+    from transitlos.map.buildstamp import write_stamped
     from transitlos.web.page_data import externalise
 
     page = externalise(page, HERE / city)   # data loads from <city>/data/
@@ -556,7 +572,9 @@ def _write_page(city: str, page: str, inject: str) -> Path:
     from transitlos.map.cell_popup import refresh_popup
     page = refresh_popup(page)
     page = restyle_controls(page)   # dropdowns, opacity, legends
-    out.write_text(page, encoding="utf-8")
+    from transitlos.web import column_cfg
+    page = column_cfg.dress(page, column_cfg.config(HERE / city, outlines=column_cfg.CITY_OUTLINES))   # Color by every column, overlays
+    write_stamped(out, page)
     return out
 
 

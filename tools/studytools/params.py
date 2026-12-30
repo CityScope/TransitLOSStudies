@@ -16,7 +16,7 @@ class StudyParams:
         walk_distance_steps: Isochrone distance steps (m).
         h3_resolution: Resolution of the population grid (res 11, about 46 m across, close to a census block).
         h3_street_max_dist_m: A cell exists if its centre is within this distance (m) of a street.
-        h3_occupancy_min_per_km2: Residents plus jobs per km2 to keep a finest cell.
+        h3_occupancy_min_per_km2: Residents plus workplaces per km2 to keep a finest cell.
         map_h3_resolutions: Resolutions drawn as zoom bands, one archive each.
         census_levels: US census levels joined to the grid; ACS is not published for blocks.
         score_bins: Score buckets of `compute_level_of_service` (30: max error 0.017).

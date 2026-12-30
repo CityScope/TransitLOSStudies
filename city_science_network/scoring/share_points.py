@@ -18,8 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from map_data import CITIES  # noqa: E402
 
 FILE = "share_points.json"
-# unit of the census tables' transit share (share_level.json)
-LEVELS = {"beerseba": "Statistical area", "boston": "Block group", "san_francisco": "Block group", "concepcion": "Census block", "toronto": "Dissemination area"}
+# areas of the observed transit share: the text of the page, by the start of their id where a city has two kinds
+LEVELS = {"andorra": "Parish", "beerseba": "Statistical area", "boston": "Block group", "san_francisco": "Block group", "concepcion": "Census block", "toronto": "Dissemination area",
+          "gipuzkoa": {"auzoa": "Neighborhood", "": "Comarca"}, "guadalajara": "District", "hamburg": {"bezirk": "District", "": "County"}, "taipei": {"district": "District", "": "Survey zone"}}
 NO_FEED = {"guadalajara": 5.0}      # units with a literature score below this have no feed
 
 
@@ -145,12 +146,47 @@ def census(city: str, c: dict, n: int) -> pd.DataFrame:
     return G.area_means(c["area"], c["pop"], t[[k for k in have if k not in (G.SMOD, "walk_commute_share")]], n).assign(walk_share=c["walk"], smod=G.main_class(c["area"], c["pop"], t[G.SMOD].to_numpy(float), n))
 
 
+def survey_areas(city: str, c: dict, folder: Path, places_of: list) -> int:
+    """Writes the survey areas of a city's page (``transitlos.web.survey_areas``).
+
+    Args:
+        city: City folder name.
+        c: Result of :func:`fit_cells`.
+        folder: The page's data folder.
+        places_of: Result of :func:`where`, the names of the areas whose survey gives none.
+
+    Returns:
+        Number of areas.
+    """
+    import geopandas as gpd
+    from transitlos.web import survey_areas as S
+
+    u = gpd.read_parquet(HERE / city / "results" / "outcomes.parquet").to_crs(4326)
+    u = u[np.isfinite(u["share_tc"])].reset_index(drop=True)
+    level = LEVELS[city]
+    if isinstance(level, dict):
+        level = [next(v for k, v in level.items() if str(g).startswith(k)) for g in u["GEOID"]]
+    walk, active = u["walk_share"].to_numpy(float), u["active_share"].to_numpy(float)
+    text = {str(i): t[0].split(" · ")[0] for i, t in zip(c["ids"], places_of)}
+    if city == "taipei":      # whole districts
+        text = {k: v.split(", ")[-1] for k, v in text.items()}
+    own = u["name"].fillna("").astype(str) if "name" in u else [""] * len(u)
+    a = gpd.GeoDataFrame({"level": level, "name": [n or text.get(str(g), "") for n, g in zip(own, u["GEOID"])], "share": u["share_tc"], "year": u["year"], "walk": np.where(np.isfinite(walk), walk, active),
+                          "walk_kind": np.where(np.isfinite(walk), "walk", "active")}, geometry=u.geometry, crs=u.crs)
+    return S.write(folder, a, pd.DataFrame({"h3": c["h3"], "pop": c["pop"], **c["score"]}), list(c["score"]))
+
+
 def points(city: str) -> dict:
     """Dots, places and census of a city; empty without areas."""
     names, c = places(city), fit_cells(city)
     if c is None:
+        f = HERE / city / "web" / city / "survey_areas" / "index.json"
+        f.parent.mkdir(exist_ok=True)
+        f.write_text("[]", encoding="utf-8")
         return {}
     n = len(c["ids"])
+    found = where(c["h3"], c["area"], c["pop"], n, names)
+    survey_areas(city, c, HERE / city / "web" / city, found)
     people = np.bincount(c["area"], c["pop"], n)
     ok = (people > 0) & np.isfinite(c["share"])
     weight = np.where(np.isfinite(c["fit_share"]), c["fit_weight"], 0)
@@ -159,13 +195,13 @@ def points(city: str) -> dict:
     for name, score in c["score"].items():
         los = np.bincount(c["area"], c["pop"] * score, n) / np.maximum(people, 1e-9)
         out[name] = [round(float(v), d) for a, b, w in zip(los[ok], c["share"][ok], weight[ok]) for v, d in ((a, 1), (b, 3), (w, 2))]
-    out["where"] = [t for t, k in zip(where(c["h3"], c["area"], c["pop"], n, names), ok) if k]
+    out["where"] = [t for t, k in zip(found, ok) if k]
     out["census"] = census(city, c, n)[ok].reset_index(drop=True)
     return out
 
 
 def main() -> None:
-    """Write ``share_points.json`` and the share levels."""
+    """Write ``share_points.json`` and the survey areas."""
     with ProcessPoolExecutor(3) as ex:
         found = dict(zip(CITIES, ex.map(points, CITIES)))
     from transitlos.scoring.share_groups import groupings
@@ -177,10 +213,6 @@ def main() -> None:
     text = json.dumps({**{s: {c: p[s] for c, p in found.items() if p.get(s)} for s in keys}, "by": by}, separators=(",", ":"), ensure_ascii=False)
     for folder in (HERE, *(HERE / c / "web" / c for c in CITIES)):
         (folder / FILE).write_text(text, encoding="utf-8")
-    from transitlos.web import share_level
-
-    for c, level in LEVELS.items():
-        share_level.write(HERE / c / "web" / c, default=level)
     print({c: len(p.get("where", [])) for c, p in found.items()}, f"{len(text) / 1e3:.0f} kB")
 
 

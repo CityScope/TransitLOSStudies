@@ -222,18 +222,18 @@ def _join_polygon_stats_impl(
         prefix: Source column prefix.
 
     Returns:
-        Copy of the cells with the columns, same index.
+        Copy of the cells with the columns, same index; the cells themselves without any level.
     """
-    # Row numbers are positional: use a clean index and restore the caller's.
-    original_index = h3_grid.index
-    h3_grid = h3_grid.reset_index(drop=True)
-
-    h3_grid = h3_grid.copy()
-    cells = _candidate_cells(h3_grid)
     states_arg = list(states) if states else None
-    targets: dict = {}   # count column -> AOI total at the finest level that has it
     # The finest level places the people by floor area; coarser resident columns then follow those cell populations.
     loaded = _load_levels(loader, aoi, states_arg, levels, cache_dir, prefix)
+    if not loaded:
+        return h3_grid
+    # Row numbers are positional: use a clean index (a copy) and restore the caller's.
+    original_index = h3_grid.index
+    h3_grid = h3_grid.reset_index(drop=True)
+    cells = _candidate_cells(h3_grid)
+    targets: dict = {}   # count column -> AOI total at the finest level that has it
 
     best_pop = None  # people per row, weight of coarser levels
     if "population_worldpop" in h3_grid.columns:
@@ -493,7 +493,7 @@ def _join_census_chl(h3_grid: gpd.GeoDataFrame, aoi: gpd.GeoDataFrame, states: t
             "sii_cl_",
         )
     except Exception as exc:  # pragma: no cover - network/data availability varies
-        print(f"[pipeline] skipping Chile SII comunal jobs-by-workplace join: {exc}")
+        print(f"[pipeline] skipping Chile SII comunal workplaces join: {exc}")
     return h3_grid
 
 
@@ -600,7 +600,7 @@ def _join_jobs(
     cache_dir: Path,
     country: str = "USA",
 ) -> gpd.GeoDataFrame:
-    """Join workplace jobs (USA LODES, Germany BA with commuters).
+    """Join workplaces (USA LODES, Germany BA with commuters).
 
     Args:
         h3_grid: Cells.
@@ -616,7 +616,7 @@ def _join_jobs(
         from pycensus.economy.employment.regions.usa import lodes_wac as lodes
 
         def _loader(aoi: gpd.GeoDataFrame, states: list, level: str, cache_dir: str) -> gpd.GeoDataFrame:
-            """Jobs loader of the country."""
+            """Workplaces loader of the country."""
             return lodes.load_wac(aoi=aoi, states=states, level=level, cache_dir=cache_dir)
 
         return _join_polygon_stats(
@@ -627,12 +627,12 @@ def _join_jobs(
         from pycensus.transport.mobility.regions.germany import ba_pendler
 
         def _loader(aoi: gpd.GeoDataFrame, states: list, level: str, cache_dir: str) -> gpd.GeoDataFrame:
-            """Jobs loader of the country."""
+            """Workplaces loader of the country."""
             return ba.load(
                 aoi=aoi, regions=states, level=level, cache_dir=cache_dir, data_dir=str(Path(cache_dir) / "germany")
             )
 
-        if "ba_jobs" not in _CENSUS_SKIP:
+        if "ba_workplaces" not in _CENSUS_SKIP:
             h3_grid = _join_polygon_stats(
                 h3_grid, aoi, states, GERMANY_BA_LEVELS, cache_dir, _loader, GERMANY_BA_KEEP_COLUMNS, "ba_"
             )
@@ -654,7 +654,7 @@ def _join_jobs(
         except Exception as exc:  # pragma: no cover - level/state availability varies
             print(f"[pipeline] no BA Pendlerstatistik for country={country!r}: {exc}")
         return h3_grid
-    print(f"[pipeline] no LODES-equivalent jobs source for country={country!r} -- skipping jobs join")
+    print(f"[pipeline] no LODES-equivalent workplaces source for country={country!r} -- skipping workplaces join")
     return h3_grid
 
 

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Optional
 import geopandas as gpd
 import numpy as np
+import pandas as pd
 
 
 def _map_inputs_checkpoint_dir(city_dir: Path) -> Path:
@@ -92,8 +93,13 @@ def _read_map_inputs_checkpoint(
     return h3_by_resolution, census_by_level, stats_grid, routes_lines_gdf, stats_core_mask
 
 
-def _map_routes_gdf_for_display(routes_lines_gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
-    """Routes with a real shape; the editor draws the others."""
-    if "has_real_shape" not in routes_lines_gdf.columns:
-        return routes_lines_gdf
-    return routes_lines_gdf[routes_lines_gdf["has_real_shape"]]
+def _map_routes_gdf_for_display(routes_lines_gdf: gpd.GeoDataFrame, city_dir: Path) -> gpd.GeoDataFrame:
+    """Routes with a real shape and service on the scored day (``scoring/routes_*.parquet``); the editor draws those without a shape."""
+    out = routes_lines_gdf
+    if "has_real_shape" in out.columns:
+        out = out[out["has_real_shape"]]
+    tables = sorted((Path(city_dir) / "scoring").glob("routes_*.parquet"))
+    if tables and "route_uid" in out.columns:
+        served = set().union(*(pd.read_parquet(f, columns=["route_id"])["route_id"].astype(str) for f in tables))
+        out = out[out["route_uid"].astype(str).isin(served)]
+    return out

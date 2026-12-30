@@ -1,4 +1,4 @@
-"""Downloads every study needs: the WorldPop population raster of a country and the OpenStreetMap extract of an area."""
+"""Inputs of every study: the address of the WorldPop rasters, a resumable download and the check of ``additional_data``."""
 
 from __future__ import annotations
 
@@ -8,11 +8,6 @@ import requests
 
 #: WorldPop 2025 constrained population, 100 m (R2025A), one GeoTIFF per country (ISO3 code).
 WORLDPOP_URL = "https://data.worldpop.org/GIS/Population/Global_2015_2030/R2025A/2025/{ISO}/v1/100m/constrained/{iso}_pop_2025_CN_100m_R2025A_v1.tif"
-
-
-def worldpop_filename(iso3: str) -> str:
-    """File name of a country's WorldPop raster (`usa_pop_2025_CN_100m_R2025A_v1.tif`)."""
-    return f"{iso3.lower()}_pop_2025_CN_100m_R2025A_v1.tif"
 
 
 def fetch_file(url: str, dest: Path) -> None:
@@ -36,13 +31,6 @@ def fetch_file(url: str, dest: Path) -> None:
             if attempt == 5:
                 raise
     part.rename(dest)
-
-
-def osm_extract(aoi: object, folder: Path) -> Path:
-    """The smallest Geofabrik `.osm.pbf` extract that covers `aoi` (GeoDataFrame), in `folder`, downloaded when missing."""
-    from pygeofeatures.osm import download_geofabrik
-
-    return Path(download_geofabrik(aoi, output_folder=str(folder)))
 
 
 def require_additional_data(study: Path) -> Path:

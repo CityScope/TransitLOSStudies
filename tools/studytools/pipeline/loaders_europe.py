@@ -78,8 +78,8 @@ CANADA_KEEP_COLUMNS = {
     "statcan_bikeCommuters",
     # immigrants: Ontario dissemination areas (98-401-X2021006)
     "statcan_foreignBornPopulation",
-    # jobs by workplace, municipality (StatCan 98-10-0459); excludes home and no-fixed-address workers
-    "statcan_jobsTotal",
+    # workplaces by workplace, municipality (StatCan 98-10-0459); excludes home and no-fixed-address workers
+    "statcan_workplaces",
 }
 
 # Finest first; block counts from the 2021 Geographic Attribute File (92-151-X).
@@ -206,13 +206,13 @@ def _chile_casen_census_loader(aoi: Any, states: Any, level: str, cache_dir: Any
 
 
 # Chile SII dependent workers by employer's comuna, data year 2015; unmatched names are dropped.
-CHILE_SII_KEEP_COLUMNS = {"sii_cl_jobsTotal"}
+CHILE_SII_KEEP_COLUMNS = {"sii_cl_workplaces"}
 
 CHILE_SII_LEVELS: tuple[str, ...] = ("comuna",)
 
 
 def _chile_sii_census_loader(aoi: Any, states: Any, level: str, cache_dir: Any) -> gpd.GeoDataFrame:
-    """Chile SII jobs by workplace, comuna level (data year 2015)."""
+    """Chile SII workplaces by workplace, comuna level (data year 2015)."""
     from pycensus.economy.employment.regions.chile import sii
 
     return sii.load(aoi=aoi, level=level, cache_dir=str(cache_dir), data_dir=str(Path(cache_dir) / "chile"))
@@ -388,11 +388,11 @@ def _join_zensus_grid_population(
     )
     return h3_grid
 
-# BA "Arbeitsmarkt kommunal": social-security jobs at the workplace, municipality level.
-GERMANY_BA_KEEP_COLUMNS = {"ba_jobsTotal"}
+# BA "Arbeitsmarkt kommunal": social-security workplaces at the workplace, municipality level.
+GERMANY_BA_KEEP_COLUMNS = {"ba_workplaces"}
 GERMANY_BA_LEVELS: tuple[str, ...] = ("gemeinde", "kreis")
 
-# BA Gemeindedaten: only the commuter fields (its jobs total equals `ba_jobsTotal`).
+# BA Gemeindedaten: only the commuter fields (its workplaces total equals `ba_workplaces`).
 GERMANY_BA_PENDLER_KEEP_COLUMNS = {
     "ba_pendler_sameGemeindeWorkers",
     "ba_pendler_einpendler",

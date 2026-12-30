@@ -7,7 +7,7 @@ from typing import Optional
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from ..stats import (
+from transitlos.stats.equity import (
     weighted_mean,
 )
 
@@ -22,9 +22,9 @@ from .population import (
 # Columns of the cross-city "Compare column" selector: names of pycensus `global_schema.json`; a city without one is left out of that ranking.
 STATS_OVERVIEW_COLUMNS: tuple[tuple[str, str], ...] = (
     ("population", "Population"),
-    ("lodes_wac_jobs_total", "Jobs"),
-    ("pop_jobs_total", "Population + jobs"),
-    ("pop_jobs_density", "Population + jobs density"),
+    ("lodes_wac_workplaces", "Workplaces"),
+    ("pop_workplaces_total", "Population + workplaces"),
+    ("pop_workplaces_density", "Population + workplaces density"),
 )
 
 
@@ -32,8 +32,8 @@ STATS_OVERVIEW_COLUMNS: tuple[tuple[str, str], ...] = (
 # `.density` = value / cell area (km2); `.share` = value / the city's own total of the column.
 RELATIVE_STATS_BASE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("population", "Population"),
-    ("lodes_wac_jobs_total", "Jobs"),
-    ("pop_jobs_total", "Population + jobs"),
+    ("lodes_wac_workplaces", "Workplaces"),
+    ("pop_workplaces_total", "Population + workplaces"),
 )
 
 

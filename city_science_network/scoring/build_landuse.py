@@ -1,6 +1,6 @@
-"""Share of every stats cell that cannot take housing (parks, water, protected areas, forest; farmland can).
+"""Land use of every stats cell, marker cell and map table: ``landuse``, a share per class and ``unbuildable_share``.
 
-    python scoring/build_landuse.py CITY [CITY ...]     # <city>/results/landuse_cells.parquet; then bake_stats.py CITY
+    python scoring/build_landuse.py CITY [CITY ...]     # <city>/results/landuse_{cells,markers}.parquet and the map tables; then the map build and bake_stats.py CITY
 
 Areas from the city's OpenStreetMap extract."""
 from __future__ import annotations
@@ -21,19 +21,31 @@ OSM = HERE.parent / "cache" / "osm"
 def to_page(city: str, shares: pd.DataFrame) -> None:
     """Put the shares into ``results/stats_full.json``, the source of ``bake_stats.py``."""
     from bake_stats import full_file
+    from pygeofeatures.landuse.worldwide.osm import SHARE_COLUMNS
 
     f = full_file(city)
     if f.is_file():
-        share = dict(zip(shares["h3_cell"].astype(str), shares["unbuildable_share"].astype(float)))
+        table = shares.set_index(shares["h3_cell"].astype(str))
         data = json.loads(f.read_text(encoding="utf-8"))
         for a in data.values():
             if isinstance(a, dict) and isinstance(a.get("h3_cell"), list):
-                a["unbuildable_share"] = [round(share.get(c, 0.0), 4) for c in a["h3_cell"]]
+                for col in (*SHARE_COLUMNS, "unbuildable_share"):
+                    a[col] = [round(float(v), 4) for v in table[col].reindex(a["h3_cell"]).fillna(0.0)]
         f.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+
+
+def to_tables(folder: Path, areas: gpd.GeoDataFrame) -> None:
+    """Write the land use into the hexagon and census tables of the map."""
+    from transitlos.country.landuse import add_to_table
+
+    for f in sorted([*folder.glob("h3_res*.parquet"), *folder.glob("census_*.parquet")]):
+        add_to_table(f, areas)
+        print(folder.parents[1].name, f.name, flush=True)
 
 
 def run(city: str) -> None:
     """Compute the shares of one city."""
+    from bake_stats import marker_table
     from code.city_config import CITY_CONFIGS
     from pygeofeatures.landuse.worldwide.osm import cell_shares, coastline, load, sea
     from studytools.pipeline.checkpoints import _read_map_inputs_checkpoint
@@ -53,6 +65,8 @@ def run(city: str) -> None:
     out = cell_shares(areas, cells)
     out.to_parquet(d / "results" / "landuse_cells.parquet")
     to_page(city, out)
+    to_tables(d / "results" / "map_inputs_checkpoint", areas)
+    cell_shares(areas, pd.read_parquet(marker_table(city), columns=["h3_cell"])["h3_cell"].astype(str).tolist()).to_parquet(d / "results" / "landuse_markers.parquet")
     print(city, "cells", len(out), "mean unbuildable share", round(float(out["unbuildable_share"].mean()), 3), flush=True)
 
 

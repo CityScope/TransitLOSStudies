@@ -13,7 +13,7 @@ from ..config import CityConfig
 from .base import (
     CENSUS_RESIDENTS_COLUMN,
     DEVELOPMENT_H3_RESOLUTION,
-    JOBS_COLUMN_CANDIDATES,
+    WORKPLACES_COLUMN_CANDIDATES,
     _census_population_column,
     _is_building_stock_col,
     _is_rate_col,
@@ -22,14 +22,15 @@ from .base import (
 from .column_names import (
     GLOBAL_POP_AND_WORKPLACES_COLUMN,
     GLOBAL_WORKPLACES_COLUMN,
-    POP_JOBS_DENSITY_COLUMN,
-    POP_JOBS_TOTAL_COLUMN,
+    POP_WORKPLACES_DENSITY_COLUMN,
+    POP_WORKPLACES_TOTAL_COLUMN,
     WORLDPOP_ONLY_POPULATION_CITIES,
     WORLDPOP_RESIDENTS_COLUMN,
     _census_columns,
     _population_column,
     _worldpop_population_column,
-    jobs_column,
+    fine_workplaces_column,
+    workplaces_column,
 )
 from .gba import (
     GBA_POPULATION_COLUMN,
@@ -149,27 +150,27 @@ def _area_km2(gdf: gpd.GeoDataFrame | pl.DataFrame) -> Optional[np.ndarray]:
     return None
 
 
-def _add_pop_jobs_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
-    """Add `pop_jobs_total` / `pop_jobs_density` when there is a jobs column; recomputed after every resample."""
-    jobs_col = jobs_column(gdf)
+def _add_pop_workplaces_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """Add `pop_workplaces_total` / `pop_workplaces_density` when there are workplaces finer than the municipality; recomputed after every resample."""
+    workplaces_col = fine_workplaces_column(gdf)
     pop_col = _population_column(gdf)
-    if jobs_col is None or pop_col is None:
+    if workplaces_col is None or pop_col is None:
         return gdf
     population = gdf[pop_col].to_numpy(dtype=float)
-    jobs = gdf[jobs_col].to_numpy(dtype=float)
+    workplaces = gdf[workplaces_col].to_numpy(dtype=float)
     # a cell with only one of the two keeps it
-    total = np.nansum(np.vstack([population, jobs]), axis=0)
-    total[np.isnan(population) & np.isnan(jobs)] = np.nan
-    gdf[POP_JOBS_TOTAL_COLUMN] = total
+    total = np.nansum(np.vstack([population, workplaces]), axis=0)
+    total[np.isnan(population) & np.isnan(workplaces)] = np.nan
+    gdf[POP_WORKPLACES_TOTAL_COLUMN] = total
     # global-schema names too, when the local name differs
-    if jobs_col != GLOBAL_WORKPLACES_COLUMN and GLOBAL_WORKPLACES_COLUMN not in gdf.columns:
-        gdf[GLOBAL_WORKPLACES_COLUMN] = gdf[jobs_col].to_numpy(dtype=float)
+    if workplaces_col != GLOBAL_WORKPLACES_COLUMN and GLOBAL_WORKPLACES_COLUMN not in gdf.columns:
+        gdf[GLOBAL_WORKPLACES_COLUMN] = gdf[workplaces_col].to_numpy(dtype=float)
     if GLOBAL_POP_AND_WORKPLACES_COLUMN not in gdf.columns:
         gdf[GLOBAL_POP_AND_WORKPLACES_COLUMN] = total
 
     area_km2 = _area_km2(gdf)
     if area_km2 is not None:
-        gdf[POP_JOBS_DENSITY_COLUMN] = total / np.where(area_km2 > 0, area_km2, np.nan)
+        gdf[POP_WORKPLACES_DENSITY_COLUMN] = total / np.where(area_km2 > 0, area_km2, np.nan)
     return gdf
 
 
@@ -197,7 +198,7 @@ def _finalize_population_columns(gdf: gpd.GeoDataFrame | pl.DataFrame, uses_cens
         if census_col != "population":
             gdf = gdf.drop(columns=[census_col])
 
-    # `population` is residents only; residents + workplaces is `pop_jobs_total`
+    # `population` is residents only; residents + workplaces is `pop_workplaces_total`
     if CENSUS_RESIDENTS_COLUMN in gdf.columns and not worldpop_only_population:
         new_population = gdf[CENSUS_RESIDENTS_COLUMN].to_numpy(dtype=float)
     elif WORLDPOP_RESIDENTS_COLUMN in gdf.columns:
@@ -255,13 +256,13 @@ def _finalize_population_columns_polars(df: pl.DataFrame, uses_census: bool, wor
     return df
 
 
-# Derived density and share columns, recomputed after every resample from the absolute columns (people or jobs per km2):
-# census and WorldPop `population_density`, `jobs_density`, `jobs_and_population_density`, `jobs_share` = jobs / (people + jobs).
+# Derived density and share columns, recomputed after every resample from the absolute columns (people or workplaces per km2):
+# census and WorldPop `population_density`, `workplaces_density`, `workplaces_and_population_density`, `workplaces_share` = workplaces / (people + workplaces).
 # Each is skipped when its inputs are missing.
 
 
 def _add_derived_density_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
-    """Add `population_density`/`worldpop_population_density`/`jobs_density`/`jobs_and_population_density`/`jobs_share` where their real inputs exist."""
+    """Add `population_density`/`worldpop_population_density`/`workplaces_density`/`workplaces_and_population_density`/`workplaces_share` where their real inputs exist."""
     area_km2 = _area_km2(gdf)
     if area_km2 is None:
         return gdf
@@ -294,18 +295,18 @@ def _add_derived_density_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
                 for (_dc, _r), _v in zip(DENSITY_RADII, _dv2):
                     gdf[buffer_column(_base, _r)] = _v
 
-    jobs_col = jobs_column(gdf)
-    if jobs_col is not None:
-        jobs = gdf[jobs_col].to_numpy(dtype=float)
-        gdf["jobs_density"] = jobs / safe_area
+    workplaces_col = workplaces_column(gdf)
+    if workplaces_col is not None:
+        workplaces = gdf[workplaces_col].to_numpy(dtype=float)
+        gdf["workplaces_density"] = workplaces / safe_area
         pop_col = _population_column(gdf)
         if pop_col is not None:
             population = gdf[pop_col].to_numpy(dtype=float)
-            denom = population + jobs
-            gdf["jobs_share"] = np.where(denom > 0, jobs / denom, np.nan)
+            denom = population + workplaces
+            gdf["workplaces_share"] = np.where(denom > 0, workplaces / denom, np.nan)
 
-    if POP_JOBS_DENSITY_COLUMN in gdf.columns:
-        gdf["jobs_and_population_density"] = gdf[POP_JOBS_DENSITY_COLUMN]
+    if POP_WORKPLACES_DENSITY_COLUMN in gdf.columns:
+        gdf["workplaces_and_population_density"] = gdf[POP_WORKPLACES_DENSITY_COLUMN]
 
     return gdf
 
@@ -332,22 +333,22 @@ def _add_derived_density_columns_polars(df: pl.DataFrame) -> pl.DataFrame:
         if census_pop_col is None:
             exprs.append(pl.col(worldpop_col).cast(pl.Float64).truediv(safe_area).alias("population_density"))
 
-    jobs_col = jobs_column(df)
+    workplaces_col = workplaces_column(df)
     pop_col = _population_column(df)
-    if jobs_col is not None:
-        exprs.append((pl.col(jobs_col).cast(pl.Float64) / safe_area).alias("jobs_density"))
+    if workplaces_col is not None:
+        exprs.append((pl.col(workplaces_col).cast(pl.Float64) / safe_area).alias("workplaces_density"))
         if pop_col is not None:
-            denom = pl.col(pop_col).cast(pl.Float64) + pl.col(jobs_col).cast(pl.Float64)
+            denom = pl.col(pop_col).cast(pl.Float64) + pl.col(workplaces_col).cast(pl.Float64)
             exprs.append(
                 pl.when(denom > 0)
-                .then(pl.col(jobs_col).cast(pl.Float64) / denom)
+                .then(pl.col(workplaces_col).cast(pl.Float64) / denom)
                 .otherwise(None)
-                .alias("jobs_share")
+                .alias("workplaces_share")
             )
     if exprs:
         df = df.with_columns(exprs)
-    if POP_JOBS_DENSITY_COLUMN in df.columns:
-        df = df.with_columns(pl.col(POP_JOBS_DENSITY_COLUMN).alias("jobs_and_population_density"))
+    if POP_WORKPLACES_DENSITY_COLUMN in df.columns:
+        df = df.with_columns(pl.col(POP_WORKPLACES_DENSITY_COLUMN).alias("workplaces_and_population_density"))
     _pc = census_pop_col or worldpop_col
     if _pc is not None and "h3_cell" in df.columns and df.height:   # neighbourhood densities, as in the pandas version
         from transitlos.access.neighbourhood import DENSITY_RADII, density_within_multi
@@ -390,13 +391,13 @@ def _rescale_uninhabited(before: gpd.GeoDataFrame, after: gpd.GeoDataFrame, cols
             after[col] = pd.to_numeric(after[col], errors="coerce") * (total / kept)
 
 
-#: minimum people or jobs, from any source, for a cell or polygon to be drawn
+#: minimum people or workplaces, from any source, for a cell or polygon to be drawn
 OCCUPANCY_MIN = 1.0
 
 
 def _occupancy_columns(gdf: gpd.GeoDataFrame | pl.DataFrame) -> list:
-    """Every population and jobs column of `gdf`, one per source."""
-    cols = [c for c in (_population_column(gdf), WORLDPOP_RESIDENTS_COLUMN, CENSUS_RESIDENTS_COLUMN, GBA_POPULATION_COLUMN, jobs_column(gdf)) if c and c in gdf.columns]
+    """Every population and workplaces column of `gdf`, one per source."""
+    cols = [c for c in (_population_column(gdf), WORLDPOP_RESIDENTS_COLUMN, CENSUS_RESIDENTS_COLUMN, GBA_POPULATION_COLUMN, workplaces_column(gdf)) if c and c in gdf.columns]
     return list(dict.fromkeys(cols))
 
 
@@ -405,25 +406,25 @@ def _cell_area_m2_series(cells: pl.Series) -> np.ndarray:
     return np.fromiter((_cell_area_m2(c) for c in cells), dtype=float, count=len(cells))
 
 
-def _add_pop_jobs_columns_polars(df: pl.DataFrame) -> pl.DataFrame:
-    """Polars mirror of `_add_pop_jobs_columns` (no-op without a jobs column)."""
-    jobs_col, pop_col = jobs_column(df), _population_column(df)
-    if jobs_col is None or pop_col is None:
+def _add_pop_workplaces_columns_polars(df: pl.DataFrame) -> pl.DataFrame:
+    """Polars mirror of `_add_pop_workplaces_columns` (no-op without a workplaces column)."""
+    workplaces_col, pop_col = fine_workplaces_column(df), _population_column(df)
+    if workplaces_col is None or pop_col is None:
         return df
     # a cell with only one of the two gets that one
     total = (
-        pl.when(_nan_or_null(pop_col) & _nan_or_null(jobs_col))
+        pl.when(_nan_or_null(pop_col) & _nan_or_null(workplaces_col))
         .then(None)
         .otherwise(
             pl.when(_nan_or_null(pop_col)).then(0.0).otherwise(pl.col(pop_col))
-            + pl.when(_nan_or_null(jobs_col)).then(0.0).otherwise(pl.col(jobs_col))
+            + pl.when(_nan_or_null(workplaces_col)).then(0.0).otherwise(pl.col(workplaces_col))
         )
     )
-    df = df.with_columns(total.cast(pl.Float64).alias(POP_JOBS_TOTAL_COLUMN))
-    if jobs_col != GLOBAL_WORKPLACES_COLUMN and GLOBAL_WORKPLACES_COLUMN not in df.columns:
-        df = df.with_columns(pl.col(jobs_col).cast(pl.Float64).alias(GLOBAL_WORKPLACES_COLUMN))
+    df = df.with_columns(total.cast(pl.Float64).alias(POP_WORKPLACES_TOTAL_COLUMN))
+    if workplaces_col != GLOBAL_WORKPLACES_COLUMN and GLOBAL_WORKPLACES_COLUMN not in df.columns:
+        df = df.with_columns(pl.col(workplaces_col).cast(pl.Float64).alias(GLOBAL_WORKPLACES_COLUMN))
     if GLOBAL_POP_AND_WORKPLACES_COLUMN not in df.columns:
-        df = df.with_columns(pl.col(POP_JOBS_TOTAL_COLUMN).alias(GLOBAL_POP_AND_WORKPLACES_COLUMN))
+        df = df.with_columns(pl.col(POP_WORKPLACES_TOTAL_COLUMN).alias(GLOBAL_POP_AND_WORKPLACES_COLUMN))
 
     if "area_m2" in df.columns:
         area_km2 = df["area_m2"].cast(pl.Float64).to_numpy() / 1e6
@@ -433,14 +434,14 @@ def _add_pop_jobs_columns_polars(df: pl.DataFrame) -> pl.DataFrame:
         return df
     area_km2 = np.where(area_km2 > 0, area_km2, np.nan)
     return df.with_columns(
-        (pl.col(POP_JOBS_TOTAL_COLUMN) / pl.Series(POP_JOBS_DENSITY_COLUMN, area_km2)).alias(
-            POP_JOBS_DENSITY_COLUMN
+        (pl.col(POP_WORKPLACES_TOTAL_COLUMN) / pl.Series(POP_WORKPLACES_DENSITY_COLUMN, area_km2)).alias(
+            POP_WORKPLACES_DENSITY_COLUMN
         )
     )
 
 
 def _filter_populated_polars(df: pl.DataFrame) -> pl.DataFrame:
-    """Polars mirror of `filter_populated(positive_only=True)` (h3 levels only: any population / jobs source > 0, never access-based)."""
+    """Polars mirror of `filter_populated(positive_only=True)` (h3 levels only: any population / workplaces source > 0, never access-based)."""
     cols = _occupancy_columns(df)
     if not cols:
         return df
@@ -463,9 +464,9 @@ def _filter_populated_polars(df: pl.DataFrame) -> pl.DataFrame:
 
 
 def _native_density_rule(h3_grid: gpd.GeoDataFrame | pl.DataFrame, min_per_km2: float) -> gpd.GeoDataFrame | pl.DataFrame:
-    """Keep a native cell when residents (any source) plus jobs reach `min_per_km2`.
+    """Keep a native cell when residents (any source) plus workplaces reach `min_per_km2`.
 
-    Dropped counts go to the kept cells with one factor per group (WorldPop, census, jobs, GBA); WorldPop and GBA
+    Dropped counts go to the kept cells with one factor per group (WorldPop, census, workplaces, GBA); WorldPop and GBA
     are scaled to the census total. Polars or pandas in, same type out (`transitlos.access.grid_rules`).
     """
     import h3ronpy
@@ -486,18 +487,18 @@ def _native_density_rule(h3_grid: gpd.GeoDataFrame | pl.DataFrame, min_per_km2: 
     area = np.asarray(h3ronpy.cells_area_km2(np.asarray(h3ronpy.cells_parse(cells)).astype(np.uint64))).astype(float)
     wp, cen = _worldpop_population_column(h3_grid), _census_population_column(h3_grid)
     gba = GBA_POPULATION_COLUMN if GBA_POPULATION_COLUMN in h3_grid.columns else None
-    jobs = jobs_column(h3_grid)
-    j = arr(jobs) if jobs else np.zeros(n)
+    workplaces = workplaces_column(h3_grid)
+    j = arr(workplaces) if workplaces else np.zeros(n)
     dens = j / area
     for src in (wp, cen, gba):
         if src:
             dens = np.maximum(dens, (arr(src) + j) / area)
     keep = dens >= min_per_km2
     census = [c for c in _census_columns(h3_grid) if not _is_rate_col(c) and not _is_building_stock_col(c)]
-    jobs_cols = [c for c in census if c in JOBS_COLUMN_CANDIDATES or c.startswith("lodes_wac_") or "jobs" in c.lower()]
+    workplaces_cols = [c for c in census if c in WORKPLACES_COLUMN_CANDIDATES or c.startswith("lodes_wac_") or "workplaces" in c.lower()]
     groups = [("WorldPop", wp, [c for c in [wp, *[c for c in h3_grid.columns if isinstance(c, str) and c.startswith("worldpop_") and not _is_rate_col(c)]] if c]),
-              ("census residents", cen, [c for c in census if c not in jobs_cols]),
-              ("jobs", jobs, jobs_cols if jobs in jobs_cols else ([jobs] if jobs else [])),
+              ("census residents", cen, [c for c in census if c not in workplaces_cols]),
+              ("workplaces", workplaces, workplaces_cols if workplaces in workplaces_cols else ([workplaces] if workplaces else [])),
               ("GBA", gba, [gba] if gba else [])]
     out = h3_grid.filter(pl.Series(keep)) if is_pl else h3_grid[keep].copy()
     census_total = float(arr(cen).sum()) if cen else 0.0   # census total of the area
@@ -510,7 +511,7 @@ def _native_density_rule(h3_grid: gpd.GeoDataFrame | pl.DataFrame, min_per_km2: 
             total = census_total
         if total <= 0 or kept <= 0 or abs(total - kept) <= 1e-9 * total:
             continue
-        log_roadless(f"{n - int(keep.sum()):,} native cells below {min_per_km2:g} residents + jobs per km2", f"{name} ({anchor})", total, total - kept,
+        log_roadless(f"{n - int(keep.sum()):,} native cells below {min_per_km2:g} residents + workplaces per km2", f"{name} ({anchor})", total, total - kept,
                      0.0, 0.0, 0.0, rescaled_to=total, how=f"factor {total / kept:.4f} on {len(cols)} columns"
                      + (" (to the census total population)" if name in ("WorldPop", "GBA") and census_total > 0 else ""),
                      columns=cols, step="active cells (density rule)")
@@ -529,7 +530,7 @@ def _cell_area_m2(cell: str) -> float:
 
 
 def _prune_cells_without_people(h3_grid: gpd.GeoDataFrame | pl.DataFrame, config: CityConfig) -> gpd.GeoDataFrame | pl.DataFrame:
-    """Drop H3 cells without people or jobs.
+    """Drop H3 cells without people or workplaces.
 
     With footprints (`_FLOOR_AREA`) the census people of the buildings count; without, the source census unit or
     raster pixel under the cell needs one person. `keep_cells_without_people` switches it off.
@@ -540,8 +541,8 @@ def _prune_cells_without_people(h3_grid: gpd.GeoDataFrame | pl.DataFrame, config
     buildings = bool(_FLOOR_AREA.get("resolution")) and config.uses_census
     if buildings:
         pc = _census_population_column(h3_grid)
-        jobs = [c for c in h3_grid.columns if c in JOBS_COLUMN_CANDIDATES or c.startswith("lodes_wac_jobs")]
-        cols = [c for c in ([pc] if pc else []) + jobs if c in h3_grid.columns]
+        workplaces = [c for c in h3_grid.columns if c in WORKPLACES_COLUMN_CANDIDATES or c.startswith("lodes_wac_workplaces")]
+        cols = [c for c in ([pc] if pc else []) + workplaces if c in h3_grid.columns]
         if not cols:
             return h3_grid.drop(columns=internal)
         has = np.zeros(len(h3_grid), bool)
@@ -558,65 +559,5 @@ def _prune_cells_without_people(h3_grid: gpd.GeoDataFrame | pl.DataFrame, config
         else:
             return h3_grid.drop(columns=internal)
         has = np.nan_to_num(src) >= 1.0
-    print(f"[pipeline:{config.key}] cells holding residents or jobs: {int(has.sum()):,} of {len(h3_grid):,} ({how}; the others dropped)", flush=True)
+    print(f"[pipeline:{config.key}] cells holding residents or workplaces: {int(has.sum()):,} of {len(h3_grid):,} ({how}; the others dropped)", flush=True)
     return h3_grid[has].drop(columns=internal).reset_index(drop=True)
-
-
-def _clamp_density_to_children_bounds(
-    fine: pl.DataFrame, coarse: pl.DataFrame, count_cols: list[str]
-) -> pl.DataFrame:
-    """Clamp each coarse cell's counts so its density stays within its children's range.
-
-    Args:
-        fine: Child grid with `h3_cell` and `count_cols`.
-        coarse: Summed parent grid with the same columns.
-        count_cols: Additive columns.
-
-    Returns:
-        `coarse`, clamped in place.
-    """
-    import h3ronpy
-
-    if coarse.is_empty() or not count_cols:
-        return coarse
-
-    fine_cells = fine["h3_cell"].to_list()
-    coarse_resolution = h3.get_resolution(coarse["h3_cell"][0])
-    fine_parent = pl.Series("_parent", [h3.cell_to_parent(c, coarse_resolution) for c in fine_cells])
-    fine_area = np.asarray(h3ronpy.cells_area_m2(h3ronpy.cells_parse(fine_cells)))
-    # grids hold occupied cells only: a parent's area is the sum of its present children's
-    effective_area = (
-        pl.DataFrame({"_parent": fine_parent, "_area": fine_area})
-        .group_by("_parent")
-        .agg(pl.col("_area").sum().alias("_effective_area"))
-    )
-    coarse_area_map = dict(zip(effective_area["_parent"].to_list(), effective_area["_effective_area"].to_list()))
-    full_area = np.asarray(h3ronpy.cells_area_m2(h3ronpy.cells_parse(coarse["h3_cell"].to_list())))
-    full_area_map = dict(zip(coarse["h3_cell"].to_list(), full_area))
-
-    for col in count_cols:
-        if col not in fine.columns or col not in coarse.columns:
-            continue
-        fine_density = fine[col].cast(pl.Float64).to_numpy() / fine_area
-        # only children with a value count, so the clamp never changes an exact sum
-        bounds = (
-            pl.DataFrame({"_parent": fine_parent, "_density": fine_density, "_area": fine_area})
-            .filter(pl.col("_density").is_finite())
-            .group_by("_parent")
-            .agg(pl.col("_density").min().alias("_dmin"), pl.col("_density").max().alias("_dmax"), pl.col("_area").sum().alias("_varea"))
-        )
-        joined = coarse.select(["h3_cell", col]).join(bounds, left_on="h3_cell", right_on="_parent", how="left")
-        cells = joined["h3_cell"].to_list()
-        varea = joined["_varea"].cast(pl.Float64).to_numpy()
-        c_area = np.array([coarse_area_map.get(c, full_area_map[c]) for c in cells], dtype=float)
-        c_area = np.where(np.isfinite(varea) & (varea > 0), varea, c_area)
-        cur_density = joined[col].cast(pl.Float64).to_numpy() / c_area
-        dmin = joined["_dmin"].cast(pl.Float64).to_numpy()
-        dmax = joined["_dmax"].cast(pl.Float64).to_numpy()
-        has_bounds = np.isfinite(dmin) & np.isfinite(dmax)
-        clamped_density = np.where(
-            has_bounds, np.clip(cur_density, dmin, dmax), cur_density
-        )
-        clamped_value = clamped_density * c_area
-        coarse = coarse.with_columns(pl.Series(col, clamped_value))
-    return coarse

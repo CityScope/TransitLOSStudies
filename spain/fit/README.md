@@ -24,24 +24,32 @@ Method: transitLOS, `docs/guide/fitting.md` (`transitlos.fit`). One relation hol
 
 | | fit | band (90 %) |
 |---|---|---|
-| Waiting at 5 / 15 / 30 / 60 min | .72 / .36 / .23 / .15 | .65-.82 / .21-.51 / .07-.40 / 0-.31 |
-| Walk of 300 / 500 / 1,000 / 2,000 m | .93 / .41 / .11 / .03 | .61-1 / .17-.67 / 0-.32 / 0-.18 |
-| Speed exponent | .29 | .16-.40 |
-| Bus against rail | .65 | .53-.81 |
+| Waiting at 5 / 15 / 30 / 60 min | .73 / .37 / .24 / .16 | .62-.84 / .26-.49 / .11-.37 / .03-.29 |
+| Walk of 300 / 500 / 1,000 / 2,000 m | .98 / .34 / .06 / .01 | .77-1 / .12-.55 / 0-.24 / 0-.12 |
+| Speed exponent | .31 | .17-.46 |
+| Bus against rail | .70 | .54-.84 |
 
-Invented curves on the same services (`results/invented.txt`, 24 sets) are found again without bias (0-.03) and with errors of .05-.11; the bands include them.
+Invented curves on the same services (`results/invented.txt`, 24 sets) are found again a little too low (waiting .03-.05, walk up to .08) and with errors of .07-.13; the bands of waiting and walk include them. The speed exponent is found .19 too high with an error of .29: it is not well known.
 
-The mean service around a place counts too, with weight 1.29 (98 % of the evidence is for the same size of surroundings).
+The mean service around a place counts too, with weight 1.30, within about 8 km (74 % of the evidence is for 7.4 or 8.3 km). A stop is worth 1 at most (a train at 30 km/h without waiting).
 
 R2 of areas left out of the fit:
 
 | | literature | fit |
 |---|---:|---:|
-| Level of service | .466 | .685 |
-| + density | .580 | .703 |
-| + density and census | .605 | .728 |
+| Level of service | .473 | .671 |
+| + density | .603 | .722 |
+| + density and census | .614 | .732 |
 
-Density and census without any service reach .708: the service follows the size of the city, so they already tell most of it. A base share would be likely by the test (76 %, a share term of .21), but Spain is fitted without one: no service, no transit.
+Density without any service reaches .642, with the census .701: the service follows the size of the city, so they already tell most of it. A base share would be likely by the test (95 %, a share term of .31), but Spain is fitted without one: no service, no transit.
+
+Other forms on the same data (`transitlos.fit.variants`), R2 of areas left out with the service alone unless said:
+
+| Form | R2 |
+|---|---:|
+| Limit of a stop: none / 1 (used) / .65 / .4 / .25 | .673 / .671 / .687 / .679 / .705 |
+| Service around: none / within 8 km (used) / .5 and 8 km | .622 / .673 / .678 |
+| With density within 1 km (used) / 1 and 7 km / .5 and 3 km | .721 / .698 / .728 |
 
 **Scale.** After every fit the level of service is scaled so that the mean of the country is its mean transit share / 0.9: the straight line then gives 9 points of share for 10 of level of service and reaches 90 % at 100. Spain's mean share is about 19 % of the trips by transit or motorized, so its mean level of service is about 21. The factor is `curves.scale` in `results/national.json`; it goes into the speed first (score 1 at 25 instead of 30 km/h at most) and only its remainder into the mode factors, and changes no share. Waiting and walk never pass 1 (`transitlos.country.share_model.split_scale`).
 

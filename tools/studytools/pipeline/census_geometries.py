@@ -11,10 +11,11 @@ import pandas as pd
 import shapely
 from geohierarchy import GeoHierarchy
 from geohierarchy.aggregation import Mean, Sum
-from ..stats import (
+from transitlos.stats.potential import (
     equity_flag,
 )
 
+from geohierarchy.utils import sjoin_nearest_chunked
 from .base import (
     LODES_KEEP_COLUMNS,
     _CENSUS_SKIP,
@@ -39,7 +40,6 @@ from .gba import (
 )
 from .h3_resample import (
     _resample_missing_h3_counts,
-    _sjoin_nearest_chunked,
 )
 from .loaders_europe import (
     GERMANY_BA_KEEP_COLUMNS,
@@ -53,7 +53,7 @@ from .map_fields import (
 )
 from .population import (
     _add_derived_density_columns,
-    _add_pop_jobs_columns,
+    _add_pop_workplaces_columns,
     _finalize_population_columns,
     filter_populated,
 )
@@ -208,7 +208,7 @@ def _fill_level_from_cells(
             geometry=centroids,
             crs=h3_grid.crs,
         ).to_crs(utm_crs)
-        nearest = _sjoin_nearest_chunked(unmatched_pts, centroid_pts_utm, id_col="_geo_idx")
+        nearest = sjoin_nearest_chunked(unmatched_pts, centroid_pts_utm, id_col="_geo_idx")
         nearest = nearest.drop_duplicates(subset="_geo_idx").set_index("_geo_idx")
         census_gdf = census_gdf.merge(
             nearest[["level_of_service", "population"]].rename(
@@ -246,10 +246,10 @@ def _fill_level_from_cells(
     return census_gdf
 
 
-def _merge_level_jobs(
+def _merge_level_workplaces(
     census_gdf: gpd.GeoDataFrame, aoi: gpd.GeoDataFrame, states_arg: Optional[list], level: str, cache_dir: Path, country: str
 ) -> gpd.GeoDataFrame:
-    """Merge the level's workplace jobs (USA, Germany) and German commuter figures by GEOID.
+    """Merge the level's workplaces (USA, Germany) and German commuter figures by GEOID.
 
     Args:
         census_gdf: The level's polygons.
@@ -263,27 +263,27 @@ def _merge_level_jobs(
         `census_gdf` with the columns added; unchanged where a source fails.
     """
     try:
-        if (country == "USA" and "lodes" in _CENSUS_SKIP) or (country == "DEU" and "ba_jobs" in _CENSUS_SKIP):
+        if (country == "USA" and "lodes" in _CENSUS_SKIP) or (country == "DEU" and "ba_workplaces" in _CENSUS_SKIP):
             raise RuntimeError("left out (not chosen)")
         if country == "USA":
             from pycensus.economy.employment.regions.usa import lodes_wac as lodes
 
-            jobs_gdf = lodes.load_wac(
+            workplaces_gdf = lodes.load_wac(
                 aoi=aoi, states=states_arg, level=level, cache_dir=str(cache_dir)
             )
-            jobs_keep_columns = LODES_KEEP_COLUMNS
+            workplaces_keep_columns = LODES_KEEP_COLUMNS
         elif country == "DEU":
             from pycensus.economy.employment.regions.germany import ba
 
-            jobs_gdf = ba.load(aoi=aoi, regions=states_arg, level=level, cache_dir=str(cache_dir))
-            jobs_keep_columns = GERMANY_BA_KEEP_COLUMNS
+            workplaces_gdf = ba.load(aoi=aoi, regions=states_arg, level=level, cache_dir=str(cache_dir))
+            workplaces_keep_columns = GERMANY_BA_KEEP_COLUMNS
         else:
-            raise ValueError(f"no LODES-equivalent jobs source for country={country!r}")
+            raise ValueError(f"no LODES-equivalent workplaces source for country={country!r}")
         census_gdf = census_gdf.merge(
-            jobs_gdf[["GEOID", *sorted(jobs_keep_columns)]], on="GEOID", how="left"
+            workplaces_gdf[["GEOID", *sorted(workplaces_keep_columns)]], on="GEOID", how="left"
         )
     except Exception as exc:  # pragma: no cover - level/state availability varies
-        print(f"[pipeline] no LODES/BA jobs for census level {level!r}: {exc}")
+        print(f"[pipeline] no LODES/BA workplaces for census level {level!r}: {exc}")
     # BA commuter figures, Germany only.
     if country == "DEU" and "ba_pendler" not in _CENSUS_SKIP:
         try:
@@ -383,7 +383,7 @@ def _crop_level_counts(
     if level != _grp[-1] and len(_grp) > 1:
         _shares = _aoi_crop_shares(census_gdf, _full_geom, aoi, _grp, level, loader, states_arg, cache_dir, _scale_cols)
     for c in _scale_cols:
-        f_c = _fr_non if (c.startswith("lodes_wac_") or "jobs" in c.lower()) else _fr_res
+        f_c = _fr_non if (c.startswith("lodes_wac_") or "workplaces" in c.lower()) else _fr_res
         if _shares is not None:
             f_c = np.where(np.isfinite(_shares.get(c, np.full(len(census_gdf), np.nan))), _shares.get(c, np.full(len(census_gdf), np.nan)), _shares["__pop__"])
             f_c = np.where(np.isfinite(f_c), f_c, _area_fraction)
@@ -408,7 +408,7 @@ def _derive_level_fields(
     """
     census_gdf = _resample_missing_h3_counts(census_gdf, h3_grid, populated_mask)
     census_gdf = _add_share_columns(census_gdf)
-    census_gdf = _add_pop_jobs_columns(census_gdf)
+    census_gdf = _add_pop_workplaces_columns(census_gdf)
     census_gdf = _add_derived_density_columns(census_gdf)
     census_gdf = _add_worldpop_outside_census_columns(census_gdf)
     census_gdf = _finalize_population_columns(census_gdf, True, worldpop_only_population)
@@ -494,7 +494,7 @@ def _census_geometries_with_score(
         census_gdf, _raw_geom, _full_geom, _aoi_union = _clip_level_to_aoi(census_gdf, aoi)
         agg_result, populated_mask = _aggregate_cells_on_level(h3_grid, census_gdf, level, chunk_h3_resolution)
         census_gdf = _fill_level_from_cells(census_gdf, agg_result, h3_grid, centroids)
-        census_gdf = _merge_level_jobs(census_gdf, aoi, states_arg, level, cache_dir, country)
+        census_gdf = _merge_level_workplaces(census_gdf, aoi, states_arg, level, cache_dir, country)
         census_gdf = _merge_level_dhc(census_gdf, aoi, states_arg, level, cache_dir, country)
         # Bare global names, once all sources are merged.
         census_gdf = _rename_canonical_columns(census_gdf)
@@ -556,7 +556,7 @@ def _crop_group(loader: Callable, level: str, census_levels: tuple) -> tuple:
     return tuple(lv for lv in census_levels if _level_source(loader, lv) == src)
 
 
-def _inside_share(j: pd.DataFrame, col: str, jobs: bool, own: Optional[np.ndarray], u_of_row: np.ndarray, n_units: int) -> np.ndarray:
+def _inside_share(j: pd.DataFrame, col: str, workplaces: bool, own: Optional[np.ndarray], u_of_row: np.ndarray, n_units: int) -> np.ndarray:
     """Inside-AOI share of `col` per coarse unit: sum(fine value x AOI fraction) / sum(fine value).
 
     When the fine sum covers under 90% of the unit's own value, the own value is the denominator (share capped at 1).
@@ -564,7 +564,7 @@ def _inside_share(j: pd.DataFrame, col: str, jobs: bool, own: Optional[np.ndarra
     Args:
         j: Fine units joined to coarse units (`_u`).
         col: Column of both levels.
-        jobs: Weigh by the jobs fraction.
+        workplaces: Weigh by the workplaces fraction.
         own: The coarse units' own values of `col`, or None.
         u_of_row: Unit position to coarse row.
         n_units: Number of coarse rows.
@@ -573,7 +573,7 @@ def _inside_share(j: pd.DataFrame, col: str, jobs: bool, own: Optional[np.ndarra
         Shares 0-1, NaN without an own value.
     """
     v = pd.to_numeric(j[col], errors="coerce").fillna(0.0)
-    fr = j["_fr_non"] if jobs else j["_fr_res"]
+    fr = j["_fr_non"] if workplaces else j["_fr_res"]
     tot = v.groupby(j["_u"]).sum()
     ins = (v * fr).groupby(j["_u"]).sum()
     out = np.full(n_units, np.nan)
@@ -652,7 +652,7 @@ def _aoi_crop_shares(
 
         res = {}
         for c in columns:
-            jobs = c.startswith("lodes_wac_") or "jobs" in c.lower()
+            workplaces = c.startswith("lodes_wac_") or "workplaces" in c.lower()
             bare = c.split("_", 1)[-1] if (c not in vintage.schema_types() and c.split("_", 1)[-1] in vintage.schema_types()) else c
             pre = c[: len(c) - len(bare)]
             cands = [c] + [n for nm in vintage.schema_universe_chain(bare) for n in (pre + nm, nm)]
@@ -663,7 +663,7 @@ def _aoi_crop_shares(
                 own = pd.to_numeric(census_gdf[name], errors="coerce").to_numpy(float) if name in census_gdf.columns else None
                 if own is None:
                     continue
-                res[c] = _inside_share(frames[hit], name, jobs, own, u_of_row, len(census_gdf))
+                res[c] = _inside_share(frames[hit], name, workplaces, own, u_of_row, len(census_gdf))
                 break
         # No universe at a finer level: use the population share.
         for lv in finer:

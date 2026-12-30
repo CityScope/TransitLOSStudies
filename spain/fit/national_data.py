@@ -14,13 +14,14 @@ OUT = HERE / "data" / "national_fit"
 
 def main(out: Path = OUT) -> None:
     """Writes the fit data into ``out``."""
-    from country_spec import SPAIN
+    from country_spec import CACHE, SPAIN
     from pycensus.transport.mobility.regions.spain import transit_share
     from transitlos.country import fit_data
 
     census = list(fit_data.CENSUS)
     census.insert(census.index("unemployment_rate"), "ine_dwellings_secondary_or_empty_share")
-    fit_data.write(SPAIN, out, {x.name: (x.polygons.to_crs(4326), x.column) for x in transit_share.layers(measure="transit_motorized")}, census)
+    fit_data.write(SPAIN, out, {x.name: (x.polygons.to_crs(4326), x.column) for x in transit_share.layers(measure="transit_motorized")}, census,
+                   pbf=CACHE / "osm" / "spain.osm.pbf", cache_dir=CACHE)
 
 
 if __name__ == "__main__":

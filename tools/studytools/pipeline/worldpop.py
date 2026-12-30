@@ -294,13 +294,14 @@ def _filter_cells_touching_country_border(
     Returns:
         The remaining cells.
     """
-    from ..city_core import _geocode_admin_polygon
+    from pygeofeatures.osm import admin_polygon
+    from ..city_core import CORE_CACHE_DIR
 
     cache_path = cache_dir / "country_boundary.gpkg"
     if cache_path.exists():
         boundary_gdf = gpd.read_file(cache_path)
     else:
-        boundary_gdf = _geocode_admin_polygon(geocode_name)
+        boundary_gdf = admin_polygon(geocode_name, CORE_CACHE_DIR)
         cache_dir.mkdir(parents=True, exist_ok=True)
         boundary_gdf.to_file(cache_path, driver="GPKG")
 

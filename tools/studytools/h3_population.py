@@ -21,7 +21,7 @@ from pycensus.demography.population.worldwide.worldpop.h3 import worldpop_raster
 from pycensus.demography.population.worldwide.worldpop.loader import _clip_to_aoi
 
 
-ROADLESS_WARN_SHARE = 0.05   # warn when more than this share of a source's people / jobs is not near a road
+ROADLESS_WARN_SHARE = 0.05   # warn when more than this share of a source's people / workplaces is not near a road
 
 
 #: rescaling factors of this process, written to `results/rescale_factors.json`: original = mapped value / product of a column's factors
@@ -38,7 +38,7 @@ def record_rescale(step: str, source: str, what: str, total: float, kept: float,
 
 def log_roadless(source: str, what: str, total: float, roadless: float, moved: float, dropped: float, max_reassign_dist_m: float, rescaled_to: float | None = None,
                  how: str | None = None, columns: list | None = None, step: str = "street cells") -> None:
-    """Log one source's population (or jobs) away from roads and apply the rescaling factor; warns above `ROADLESS_WARN_SHARE`.
+    """Log one source's population (or workplaces) away from roads and apply the rescaling factor; warns above `ROADLESS_WARN_SHARE`.
 
     Args:
         source: Source name.

@@ -29,7 +29,6 @@ Each package has its own `CONTRIBUTING.md`. A study never imports another study.
 | `us_counties/` | a whole country, one unit per county, one map per state |
 | `tools/studytools/` | per-area pipeline, shared settings, cache, memory-capped runner |
 | `tools/tests/` | tests of `studytools` |
-| `checks/` | checks of a finished map |
 | `docs/`, `mkdocs.yml` | the site |
 | `cache/` | downloads of every study, untracked |
 
@@ -86,7 +85,7 @@ Every step in detail: [docs/NEW_COUNTRY_OR_CITIES.md](docs/NEW_COUNTRY_OR_CITIES
 - General code goes down to its package, with its test, and the study imports it.
 - `code/` holds settings and what is true of this study only; the `run_*.py` files only read arguments and call.
 - The most local source first, below the municipality where it exists. OpenStreetMap from extracts, not Overpass.
-- Heavy steps under a memory cap: `python -m studytools.memsched`.
+- Heavy steps under a memory cap: `python -m transitlos.country.memsched`.
 
 <!-- shared standards: the same text in every repository -->
 
@@ -201,7 +200,7 @@ uv sync --all-packages
 export PYTHONPATH=tools:.
 (cd tools && python -m pytest)
 (cd city_science_network && python -m pytest)
-python checks/check_page.py city_science_network andorra/map.html out.png
+python -m fancymaps.testing city_science_network andorra/map.html out.png
 mkdocs build --strict
 python3 tools/check_large_files.py --install
 ```

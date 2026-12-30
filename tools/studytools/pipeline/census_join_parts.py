@@ -13,7 +13,7 @@ import pandas as pd
 from pycensus import resample as _resample
 
 from .base import (
-    JOBS_COLUMN_CANDIDATES,
+    WORKPLACES_COLUMN_CANDIDATES,
     _H3_POP_LEVELS,
     _is_activity_column,
     _is_building_stock_col,
@@ -56,9 +56,9 @@ class _LevelCells:
     w_pop_res: Optional[np.ndarray]
 
 
-def _is_jobs(col: str) -> bool:
-    """Whether a column counts jobs."""
-    return col in JOBS_COLUMN_CANDIDATES or col.startswith("lodes_wac_") or col.endswith(("JobsTotal", "_jobs_total", "jobsTotal")) or "jobs" in col.lower()
+def _is_workplaces(col: str) -> bool:
+    """Whether a column counts workplaces."""
+    return col in WORKPLACES_COLUMN_CANDIDATES or col.startswith("lodes_wac_") or col.endswith(("Workplaces", "_workplaces_total", "workplaces")) or "workplaces" in col.lower()
 
 
 def _candidate_cells(h3_grid: gpd.GeoDataFrame) -> _CandidateCells:
@@ -264,10 +264,10 @@ def _apportion_columns(
             pair_values = poly_vals[p_row]
         else:
             # Only the part inside the AOI counts.
-            sh = shares["non" if _is_jobs(keep_col) else "res"][on_grid]
+            sh = shares["non" if _is_workplaces(keep_col) else "res"][on_grid]
             if _resample.weight_of(keep_col) == "area":  # area-weighted column: equal split
                 sh = (1.0 / np.maximum(n_in, 1))[p_row]
-            elif w_pop_res is not None and not _is_jobs(keep_col):  # resident columns follow the finer level
+            elif w_pop_res is not None and not _is_workplaces(keep_col):  # resident columns follow the finer level
                 sh = w_pop_res[on_grid]
             pair_values = poly_vals[p_row] * sh * inside_frac[p_row]
             if keep_col not in targets:
@@ -276,7 +276,7 @@ def _apportion_columns(
                     _H3_POP_LEVELS.append((prefix, level, targets[keep_col]))
                 if _is_activity_column(keep_col, prefix):
                     lost = float(np.nansum((poly_vals * inside_frac)[n_in == 0]))
-                    off = float(np.nansum(poly_vals[poly_row] * shares["non" if _is_jobs(keep_col) else "res"] * inside_frac[poly_row])) - float(np.nansum(pair_values))
+                    off = float(np.nansum(poly_vals[poly_row] * shares["non" if _is_workplaces(keep_col) else "res"] * inside_frac[poly_row])) - float(np.nansum(pair_values))
                     if targets[keep_col] > 0:
                         log_roadless(f"{prefix}{level}", keep_col, targets[keep_col], lost + max(off, 0.0), 0.0, 0.0, 0.0, rescaled_to=targets[keep_col],
                                      how=f"in {n_unmatched} polygons holding no cell centre and in buildings away from the streets")
@@ -288,9 +288,9 @@ def _apportion_columns(
             # Empty cells take this level; counts only its residual, never twice the mass.
             missing = h3_grid[keep_col].isna().to_numpy()
             if not is_rate:
-                gw = group_w["non" if _is_jobs(keep_col) else "res"]
+                gw = group_w["non" if _is_workplaces(keep_col) else "res"]
                 cw = np.zeros(len(h3_grid)); cw[grid_row_of_uni[grid_row_of_uni >= 0]] = gw[grid_row_of_uni >= 0]
-                if best_pop is not None and not _is_jobs(keep_col):  # residual follows the people
+                if best_pop is not None and not _is_workplaces(keep_col):  # residual follows the people
                     cw = np.maximum(best_pop, 0.0)
                 values = _residual_backfill(h3_grid[keep_col].to_numpy(dtype=float), missing, h3_row, p_row, poly_vals * inside_frac, cw)
             h3_grid.loc[missing, keep_col] = values[missing]
@@ -302,7 +302,7 @@ def _rescale_to_targets(h3_grid: gpd.GeoDataFrame, targets: dict, prefix: str) -
     from ..h3_population import record_rescale
 
     count_cols = [c for c in targets if c in h3_grid.columns and not _is_building_stock_col(c)]
-    for grp, cols in (("residents", [c for c in count_cols if not _is_jobs(c)]), ("jobs", [c for c in count_cols if _is_jobs(c)])):
+    for grp, cols in (("residents", [c for c in count_cols if not _is_workplaces(c)]), ("workplaces", [c for c in count_cols if _is_workplaces(c)])):
         if not cols:
             continue
         anchor = max(cols, key=lambda c: targets[c])

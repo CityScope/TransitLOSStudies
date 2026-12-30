@@ -11,44 +11,11 @@ from pathlib import Path
 
 import geopandas as gpd
 from pycensus.clients.us_census.constants import GEOMETRY_FUNCS
+from pygeofeatures.osm import admin_polygon
 
 
 # geocoded boundaries, in the shared cache (`STUDY_CACHE_DIR`, default TransitLOSStudies/cache)
-_CACHE_DIR = Path(os.environ.get("STUDY_CACHE_DIR") or Path(__file__).resolve().parents[2] / "cache") / "core_boundaries"
-
-
-def _geocode_admin_polygon(query: str, limit: int = 10, retries: int = 4) -> gpd.GeoDataFrame:
-    """The boundary polygon of `query`: Nominatim (cached in `core_boundaries/`, so the split is stable), else the OSM extract."""
-    from geohierarchy.geocoding import get_city_geometry
-
-    try:
-        return get_city_geometry(query, cache_dir=_CACHE_DIR, limit=limit, attempts=retries)
-    except (ValueError, RuntimeError) as exc:
-        gdf = _extract_admin_polygon(query)
-        if gdf is None:
-            raise exc
-        import hashlib
-
-        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        gdf.to_file(_CACHE_DIR / (hashlib.sha1(query.encode("utf-8")).hexdigest()[:16] + ".geojson"), driver="GeoJSON")
-        return gdf
-
-
-def _extract_admin_polygon(query: str) -> gpd.GeoDataFrame | None:
-    """The OSM-extract admin area (level 8, else 7 / 9) with the name of a point-only place, or None."""
-    from geohierarchy.geocoding import _nominatim_get   # throttled to one request per second
-    from pygeofeatures.osm import admin_boundary
-
-    try:
-        hit = _nominatim_get("search", {"q": query, "format": "jsonv2", "limit": 1}).json()
-        if not hit:
-            return None
-        found = admin_boundary(float(hit[0]["lat"]), float(hit[0]["lon"]), hit[0]["display_name"].split(",")[0])
-    except Exception:  # noqa: BLE001 -- the caller raises its own error
-        return None
-    if found is None:
-        return None
-    return found.assign(display_name=[f"{n} (OSM relation {i})" for n, i in zip(found["name"], found["osm_id"])])[["display_name", "geometry"]]
+CORE_CACHE_DIR = Path(os.environ.get("STUDY_CACHE_DIR") or Path(__file__).resolve().parents[2] / "cache") / "core_boundaries"
 
 
 def resolve_core_boundary(
@@ -87,4 +54,4 @@ def resolve_core_boundary(
             raise ValueError(f"No Census place found matching {city_name!r} in state {state!r}.")
         return match.to_crs(4326).reset_index(drop=True)
 
-    return _geocode_admin_polygon(geocode_name or city_name).to_crs(4326)
+    return admin_polygon(geocode_name or city_name, CORE_CACHE_DIR).to_crs(4326)

@@ -18,9 +18,7 @@ from ..city_core import resolve_core_boundary
 from ..figures import percent_area_bar
 from ..h3_population import population_and_access_to_h3
 from ..params import StudyParams, apply_memory_dial
-from ..stats import (
-    discretize_score,
-)
+from transitlos.access.level_of_service import discretize_score
 
 from .areas import (
     _add_area_flags,
@@ -412,7 +410,7 @@ def _finish_pipeline_stages(
     stops = _stops_with_stop_table(city_dir, config, stops)
     # the routes download keeps all routes; the map layer hides straight-line ones
     routes_lines_gdf = build_route_lines(_gtfs_dirs(city_dir / "gtfs"), aoi=aoi_gdf, exclude_no_shape_routes=False)
-    map_routes_gdf = _map_routes_gdf_for_display(routes_lines_gdf)
+    map_routes_gdf = _map_routes_gdf_for_display(routes_lines_gdf, city_dir)
 
     _apply_map_field_policy()
     _ensure_worldpop_shares(h3_by_resolution)
@@ -547,7 +545,7 @@ def _population_and_access(city_dir: Path, config: CityConfig, params: StudyPara
 
 def _join_all_census(city_dir: Path, config: CityConfig, params: StudyParams, census_dir: Path, aoi_gdf: gpd.GeoDataFrame, pop_access_h3: pl.DataFrame,
                      _lap: Callable[[str], None]) -> gpd.GeoDataFrame:
-    """The grid with census, race and jobs columns, pruned, border-clipped and gap-filled."""
+    """The grid with census, race and workplaces columns, pruned, border-clipped and gap-filled."""
     h3_grid = _add_h3_grid(pop_access_h3)
     # built floor area per native cell (cadaster, GBA where none): the census counts are spread by it (`_join_polygon_stats`)
     _remember_skip(config)
@@ -571,14 +569,14 @@ def _join_all_census(city_dir: Path, config: CityConfig, params: StudyParams, ce
     if "dhc" not in config.census_skip:
         h3_grid = _join_polygon_stats_lightweight(_join_race, h3_grid, aoi_gdf, config.census_states, census_dir, country=config.country)
     _lap("census DHC race join")
-    print(f"[pipeline:{config.key}] joining LODES WAC jobs-by-workplace counts")
+    print(f"[pipeline:{config.key}] joining LODES WAC workplaces counts")
     try:
         if "lodes" in config.census_skip:
             raise RuntimeError("skipped (not chosen)")
         h3_grid = _join_polygon_stats_lightweight(_join_jobs, h3_grid, aoi_gdf, config.census_states, census_dir, country=config.country)
     except Exception as exc:  # pragma: no cover - LODES availability varies by state/year
-        print(f"[pipeline] skipping LODES jobs join: {exc}")
-    _lap("LODES jobs join")
+        print(f"[pipeline] skipping LODES workplaces join: {exc}")
+    _lap("LODES workplaces join")
     # canonical names, now that every source is joined
     h3_grid = _rename_canonical_columns(h3_grid)
     h3_grid = _prune_cells_without_people(h3_grid, config)

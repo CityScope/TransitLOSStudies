@@ -93,9 +93,9 @@ SHARE_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("bikeCommuters", "acs5_workers"),
         ("bikeCommuters", "statcan_commuteTotalPopulation"),
     ],
-    # Germany commuting (BA Pendlerstatistik), over jobs at workplace
-    "commuter_in_share": [("ba_pendler_einpendler", "ba_jobsTotal")],
-    "local_worker_share": [("ba_pendler_sameGemeindeWorkers", "ba_jobsTotal")],
+    # Germany commuting (BA Pendlerstatistik), over workplaces at workplace
+    "commuter_in_share": [("ba_pendler_einpendler", "ba_workplaces")],
+    "local_worker_share": [("ba_pendler_sameGemeindeWorkers", "ba_workplaces")],
     # -- education (no canonical numerator -- stay prefixed) --
     "acs_bachelors_rate": [("acs5_educationBachelorsPlus", "acs5_population25plus")],
     "acs_less_than_hs_rate": [("acs5_educationLessThanHs", "acs5_population25plus")],
@@ -293,9 +293,15 @@ def _write_census_metadata_json(
     """
     from transitlos.map.build import _column_metadata_rows
 
+    from .column_origins import column_origins
+
+    columns = [str(c) for c in stats_grid.columns]
+    census_population = "census_residents" in columns and bool(np.allclose(
+        stats_grid["population"].to_numpy(dtype=float), stats_grid["census_residents"].to_numpy(dtype=float), equal_nan=True))
     rows = _column_metadata_rows(
         stats_grid, share_source_map=share_source_map,
         h3_by_resolution=h3_by_resolution, census_by_level=census_by_level, country=country,
+        origins=column_origins(country or "", columns, census_population),
     )
     out_path = Path(city_dir) / "results" / "census_metadata.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -8,6 +8,7 @@ from typing import Optional
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+from pygeofeatures.buildings.worldwide import gba
 
 from ..config import CityConfig
 from .base import (
@@ -112,7 +113,6 @@ def _gba_cell_population(
     """
     import json as _json
 
-    from pycensus.demography.population.worldwide import gba
     from scipy.spatial import cKDTree
 
     cells = list(cells)
@@ -169,7 +169,6 @@ def _add_gba_columns(
     """Add `gba_` building metrics to every H3 resolution and census level in place (computed directly; max and median do not resample)."""
     if not getattr(config, "gba_buildings", False):
         return
-    from pycensus.demography.population.worldwide import gba
 
     b = _gba_buildings(census_dir, aoi_gdf, getattr(config, "country", None))
     cols = [f"gba_{c}" for c in gba.METRIC_COLUMNS]

@@ -35,11 +35,11 @@ def presets() -> list[dict]:
 
 def design(html_path: str | Path) -> None:
     """Adds the look, the cards and the R2 table of the city pages."""
-    from transitlos.country import page
+    from transitlos.country import packs, page
 
     rows = page.r2_rows(SPAIN, np.load(RESULTS / "national_units.npz"), MODELS, "ES", "Spain")
     page.r2_table(Path(html_path).parent, rows, {})
-    page.write(html_path, page.config(SPAIN, points=True))
+    page.write(html_path, page.config(SPAIN, points=True, share_year=packs.share_years(SPAIN)))
 
 
 def build(codes: list[str], out: Path, finish: bool = False) -> str:

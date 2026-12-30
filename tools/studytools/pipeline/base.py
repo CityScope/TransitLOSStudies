@@ -35,11 +35,10 @@ def _h3_cell_centroids(h3_cells: pd.Series | np.ndarray) -> np.ndarray:
 CENSUS_RESIDENTS_COLUMN = "census_residents"
 
 # Checked in order; `lodes_wac_*` is the USA source.
-JOBS_COLUMN_CANDIDATES: tuple[str, ...] = (
-    "lodes_wac_jobsTotal",
-    "jobs_total",
-    "total_jobs",
-    "jobs",
+WORKPLACES_COLUMN_CANDIDATES: tuple[str, ...] = (
+    "lodes_wac_workplaces",
+    "workplaces_total",
+    "total_workplaces",
     "workplaces",
 )
 
@@ -555,9 +554,9 @@ _CROP_CTX: dict = {}  # country and cache folder, for the AOI crop
 
 
 def _is_activity_column(keep_col: str, prefix: str) -> bool:
-    """Whether a joined column counts people or jobs."""
+    """Whether a joined column counts people or workplaces."""
     base = keep_col[len(prefix):] if prefix and keep_col.startswith(prefix) else keep_col
-    return base in ("population", "totalPopulation") or keep_col in JOBS_COLUMN_CANDIDATES or keep_col.endswith(("JobsTotal", "_jobs_total", "jobsTotal"))
+    return base in ("population", "totalPopulation") or keep_col in WORKPLACES_COLUMN_CANDIDATES or keep_col.endswith(("Workplaces", "_workplaces_total", "workplaces"))
 
 
 # Loader name to its `pycensus.census.sources` key.
@@ -602,8 +601,8 @@ def _merge_elections(gdf: gpd.GeoDataFrame, t: pd.DataFrame, keep: set, prefix: 
     return gdf.merge(t[["GEOID", *cols]].rename(columns=ren), on="GEOID", how="left")
 
 
-# Jobs at the workplace (LODES WAC total only).
-LODES_KEEP_COLUMNS = {"lodes_wac_jobsTotal"}
+# Workplaces at the workplace (LODES WAC total only).
+LODES_KEEP_COLUMNS = {"lodes_wac_workplaces"}
 
 # Finest LODES level used: blockgroup.
 LODES_LEVELS: tuple[str, ...] = ("blockgroup", "tract", "county")
@@ -626,7 +625,7 @@ _LAST_LEVEL_SOURCES: dict = {}
 
 
 def _built_fractions(geoms: gpd.GeoSeries, aoi_union: shapely.Geometry, max_edge_km2: float = 3000.0) -> tuple[np.ndarray, np.ndarray]:
-    """Share of each unit's built area inside the AOI, for residents and for jobs.
+    """Share of each unit's built area inside the AOI, for residents and for workplaces.
 
     Units cut by the AOI edge are weighed by building floor area; by land area without buildings.
 
@@ -636,7 +635,7 @@ def _built_fractions(geoms: gpd.GeoSeries, aoi_union: shapely.Geometry, max_edge
         max_edge_km2: Above this area of edge units (km2) buildings are not loaded.
 
     Returns:
-        (residents' fraction, jobs' fraction), each 0-1.
+        (residents' fraction, workplaces' fraction), each 0-1.
     """
     g = gpd.GeoSeries(geoms.to_numpy(), crs=geoms.crs)
     inside = g.within(aoi_union).to_numpy()
@@ -659,7 +658,7 @@ def _built_fractions(geoms: gpd.GeoSeries, aoi_union: shapely.Geometry, max_edge
                 ba = pd.to_numeric(b["built_area_m2"], errors="coerce").fillna(0.0).to_numpy()
                 rules = buildings.USE_CLASS_RULES
                 w_res = ba * b["use_class"].map(lambda u: bool(rules.get(u, {}).get("residents", True))).to_numpy()
-                w_non = ba * b["use_class"].map(lambda u: bool(rules.get(u, {}).get("jobs", True))).to_numpy()
+                w_non = ba * b["use_class"].map(lambda u: bool(rules.get(u, {}).get("workplaces", True))).to_numpy()
                 pts = gpd.GeoDataFrame({"wr": w_res, "wn": w_non}, geometry=b.geometry.centroid.to_numpy(), crs=b.crs).to_crs(g.crs)
                 pts["_in"] = pts.geometry.within(aoi_union).to_numpy()
                 eu = gpd.GeoDataFrame({"_e": np.flatnonzero(edge)}, geometry=ge.to_numpy(), crs=g.crs)

@@ -104,7 +104,7 @@ def main(places: list[str]) -> None:
         ks = {k for k, v in d.items() if k not in SKIP and isinstance(v, list) and v and isinstance(v[0], (int, float))}
         cols = ks if cols is None else cols & ks
     cols = sorted(cols)
-    weights = [c for c in cols if "jobs" in c.lower()]
+    weights = [c for c in cols if "workplaces" in c.lower()]
     path = build_place_ranking(str(ROOT / "ranking"), [{"key": p, "label": p.replace("_", " ").title()} for p in places], str(ROOT), weight_cols=weights, columns=cols + ["network_value_musd"])
     rk = json.load(open(path))
     _add_predicted_share(rk, places)

@@ -26,7 +26,6 @@ API keys: `~/.config/ptlos/api_keys.json`. The fits need PyTorch: set `TORCH_PYT
 |---|---|
 | `tools/studytools/` | code two or more studies use; no study imports another |
 | `tools/` | large-file check, page server |
-| `checks/` | checks of a finished map (Playwright) |
 | `cache/` | shared downloads (or `STUDY_CACHE_DIR`), not tracked |
 | `<study>/additional_data/` | **required**: hand-made data and files only a person can obtain, not tracked |
 
