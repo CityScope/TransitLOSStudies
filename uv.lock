@@ -1731,7 +1731,7 @@ wheels = [
 [[package]]
 name = "fancymaps"
 version = "0.1.0"
-source = { git = "https://github.com/CityScope/fancymaps.git#240a8c442ffaa0233cd6348f85a28ff75cf7c0bb" }
+source = { git = "https://github.com/CityScope/fancymaps.git#1e71bfe0f3af09c906f12fc14db40229be703f53" }
 dependencies = [
     { name = "branca" },
     { name = "folium" },
@@ -4785,7 +4785,7 @@ wheels = [
 [[package]]
 name = "pycensus"
 version = "1.1.0"
-source = { git = "https://github.com/CityScope/pyCensus.git#4a28ba787d92d8e97d899d428ab4279e8e87006e" }
+source = { git = "https://github.com/CityScope/pyCensus.git#a0fbe8218a5e9d2e8c148222b3b8344710e42a8a" }
 dependencies = [
     { name = "geohierarchy" },
     { name = "geopandas" },
@@ -4900,7 +4900,7 @@ wheels = [
 [[package]]
 name = "pygeofeatures"
 version = "0.1.0"
-source = { git = "https://github.com/CityScope/pyGeoFeatures.git#e668116ed12d0e5d2f9176c3505e81bd31a64905" }
+source = { git = "https://github.com/CityScope/pyGeoFeatures.git#878a0af6929352c784349a7ef22298524ae1f74a" }
 dependencies = [
     { name = "duckdb" },
     { name = "geohierarchy" },
@@ -4958,7 +4958,7 @@ wheels = [
 [[package]]
 name = "pygtfshandler"
 version = "1.0.0"
-source = { git = "https://github.com/CityScope/pyGTFSHandler.git#2d83d757ee06fa59d07a09836829fcd5da0a90b4" }
+source = { git = "https://github.com/CityScope/pyGTFSHandler.git#f0d9179b7e02c1a44a80b7ace0b2b967a5f0943d" }
 dependencies = [
     { name = "fancymaps" },
     { name = "geohierarchy" },
@@ -6569,7 +6569,7 @@ wheels = [
 [[package]]
 name = "transitlos"
 version = "1.0.0"
-source = { git = "https://github.com/CityScope/transitLOS.git#b4065e970f5424aa67782fbbac00f64f22165f28" }
+source = { git = "https://github.com/CityScope/transitLOS.git#28096f7d7c450a0dea047eb2de0736e9110e2f04" }
 dependencies = [
     { name = "fancymaps" },
     { name = "geohierarchy" },
@@ -6671,7 +6671,7 @@ wheels = [
 [[package]]
 name = "urbanaccessanalyzer"
 version = "1.0.0"
-source = { git = "https://github.com/CityScope/UrbanAccessAnalyzer.git#5e432b977126a871616e1035bd2c59aa6b63d617" }
+source = { git = "https://github.com/CityScope/UrbanAccessAnalyzer.git#f077292ab914234c9ac24658ca43c566b1008798" }
 dependencies = [
     { name = "duckdb" },
     { name = "fancymaps" },
