@@ -1731,7 +1731,7 @@ wheels = [
 [[package]]
 name = "fancymaps"
 version = "0.1.0"
-source = { git = "https://github.com/CityScope/fancymaps.git#4cb6888d446826569505118f078d4aeaa0184000" }
+source = { git = "https://github.com/CityScope/fancymaps.git#1f73ab71893f08e491caa186128c349072af2f05" }
 dependencies = [
     { name = "branca" },
     { name = "folium" },
@@ -4785,7 +4785,7 @@ wheels = [
 [[package]]
 name = "pycensus"
 version = "1.1.0"
-source = { git = "https://github.com/CityScope/pyCensus.git#10a86ba67cd17ae7ec6eb28ba43c2c0bfce217d8" }
+source = { git = "https://github.com/CityScope/pyCensus.git#e8b90b8794566e3036b4d0d0d849130157180f5d" }
 dependencies = [
     { name = "geohierarchy" },
     { name = "geopandas" },
@@ -4900,7 +4900,7 @@ wheels = [
 [[package]]
 name = "pygeofeatures"
 version = "0.1.0"
-source = { git = "https://github.com/CityScope/pyGeoFeatures.git#a48e768a54509277ae66822bfa33b2e6412218f5" }
+source = { git = "https://github.com/CityScope/pyGeoFeatures.git#94dd483896eb94653a1c1cec50dbe24a963392f0" }
 dependencies = [
     { name = "duckdb" },
     { name = "geohierarchy" },
@@ -4958,7 +4958,7 @@ wheels = [
 [[package]]
 name = "pygtfshandler"
 version = "1.0.0"
-source = { git = "https://github.com/CityScope/pyGTFSHandler.git#27b25e9c14c2899ab12b98376048897a8c4672f2" }
+source = { git = "https://github.com/CityScope/pyGTFSHandler.git#262c9fa6c19687d9bd98dc7d719b1696ba5c3aae" }
 dependencies = [
     { name = "fancymaps" },
     { name = "geohierarchy" },
@@ -6671,7 +6671,7 @@ wheels = [
 [[package]]
 name = "urbanaccessanalyzer"
 version = "1.0.0"
-source = { git = "https://github.com/CityScope/UrbanAccessAnalyzer.git#5ce005bd275ba8b17270dccf6da030672b700246" }
+source = { git = "https://github.com/CityScope/UrbanAccessAnalyzer.git#131e32c2f47d5c0f572440e92d6e047eada092f7" }
 dependencies = [
     { name = "duckdb" },
     { name = "fancymaps" },
