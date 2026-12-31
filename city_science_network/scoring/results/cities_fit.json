@@ -432,16 +432,16 @@
   "Fit": {
    "beerseba": 0.0,
    "boston": 0.0,
-   "concepcion": 0.5909611496485434,
-   "guadalajara": 0.7202582701419206,
+   "concepcion": 0.5909611496485432,
+   "guadalajara": 0.7202582701419199,
    "san_francisco": 0.0,
    "toronto": 0.0
   },
   "Literature": {
    "beerseba": 0.0,
    "boston": 0.0,
-   "concepcion": 0.5530066079706216,
-   "guadalajara": 0.5571048189627896,
+   "concepcion": 0.5530066079706215,
+   "guadalajara": 0.5571048189627895,
    "san_francisco": 0.0,
    "toronto": 0.0
   }
@@ -570,20 +570,20 @@
    "toronto": 0.303
   },
   "Fit_density": {
-   "beerseba": 0.21,
-   "boston": 0.76,
-   "concepcion": 0.065,
-   "guadalajara": -0.176,
-   "san_francisco": 0.579,
-   "toronto": 0.427
+   "beerseba": 0.211,
+   "boston": 0.768,
+   "concepcion": 0.075,
+   "guadalajara": -0.159,
+   "san_francisco": 0.6,
+   "toronto": 0.421
   },
   "Fit_census": {
-   "beerseba": 0.37,
-   "boston": 0.762,
-   "concepcion": 0.677,
-   "guadalajara": 0.271,
-   "san_francisco": 0.606,
-   "toronto": 0.584
+   "beerseba": 0.351,
+   "boston": 0.766,
+   "concepcion": 0.646,
+   "guadalajara": 0.349,
+   "san_francisco": 0.639,
+   "toronto": 0.599
   },
   "Literature_los": {
    "beerseba": -0.052,
@@ -594,20 +594,20 @@
    "toronto": 0.361
   },
   "Literature_density": {
-   "beerseba": -0.039,
-   "boston": 0.69,
-   "concepcion": 0.14,
-   "guadalajara": -0.145,
-   "san_francisco": 0.491,
-   "toronto": 0.473
+   "beerseba": -0.037,
+   "boston": 0.702,
+   "concepcion": 0.161,
+   "guadalajara": -0.11,
+   "san_francisco": 0.507,
+   "toronto": 0.485
   },
   "Literature_census": {
-   "beerseba": 0.109,
+   "beerseba": 0.038,
    "boston": 0.689,
-   "concepcion": 0.729,
-   "guadalajara": 0.28,
-   "san_francisco": 0.552,
-   "toronto": 0.531
+   "concepcion": 0.693,
+   "guadalajara": 0.396,
+   "san_francisco": 0.547,
+   "toronto": 0.557
   }
  },
  "band_evidence": {

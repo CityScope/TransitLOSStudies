@@ -16,9 +16,12 @@ from .base import (
     _is_rate_col,
 )
 from .column_names import (
+    GLOBAL_POP_AND_WORKPLACES_COLUMN,
     POP_WORKPLACES_DENSITY_COLUMN,
+    POP_WORKPLACES_TOTAL_COLUMN,
     _census_columns,
     _source_population_column,
+    fine_workplaces_column,
 )
 from .gba import (
     GBA_VS_CENSUS_COLUMNS,
@@ -224,6 +227,61 @@ def _drop_repeated_elections(groups: dict, stats_grid: Optional[gpd.GeoDataFrame
     return stats_grid
 
 
+def _native_level(col: str) -> str:
+    """Native unit of a source column, by its prefix ("" if not stated)."""
+    from transitlos.map.build.sources import _metadata_source_for
+
+    from .column_origins import LOADER_COLUMNS
+
+    return next((o[1] for p, o in LOADER_COLUMNS.items() if col.startswith(p)), "") or _metadata_source_for(col)[1]
+
+
+def _combined_allowed(gdf: pd.DataFrame, labels: dict) -> bool:
+    """Whether the map may show people + workplaces: both counted at high resolution (``geohierarchy.resolution``)."""
+    from geohierarchy.resolution import HIGH
+    from pycensus.derived_columns import WORKPLACES_SOURCES
+    from transitlos.map.build.native_resolution import label_of
+
+    found = next((c for c in gdf.columns if isinstance(c, str) and c.endswith(tuple(f"_{s}" for s in WORKPLACES_SOURCES)) and _native_level(c)), None)
+    people = next((c for c in gdf.columns if isinstance(c, str) and c != "population" and c.endswith("_population") and not c.startswith(("worldpop_", "gba_")) and _native_level(c)), None)
+    of_people = HIGH if people is None else label_of([_native_level(people)], labels)   # without a census count: the 100 m grid
+    of_workplaces = label_of([_native_level(found)], labels) if found else None
+    if of_workplaces is None or of_people is None:   # no polygons to judge by
+        return fine_workplaces_column(gdf) is not None
+    return of_workplaces == HIGH and of_people == HIGH
+
+
+def _drop_coarse_combined(gdf: Optional[pd.DataFrame], allowed: bool) -> None:
+    """Remove people + workplaces columns, in place, unless `allowed`."""
+    if gdf is not None and not allowed:
+        combined = (POP_WORKPLACES_TOTAL_COLUMN, POP_WORKPLACES_DENSITY_COLUMN, GLOBAL_POP_AND_WORKPLACES_COLUMN, "workplaces_and_population_density")
+        gdf.drop(columns=[c for c in combined if c in gdf.columns], inplace=True)
+
+
+def relabel_cells(frames: dict, census_by_level: Optional[dict]) -> None:
+    """Write `<prefix>_resolution` of every grid again from the polygons of the source's native level, in place.
+
+    Grids stored before 2026-12-30 added the labels up from cell to cell. A label whose level has no polygons is dropped if it is not one.
+    """
+    from geohierarchy.resolution import NAMES
+    from transitlos.map.build.native_resolution import INSIDE, cell_labels, match
+
+    polygons = {k: v for k, v in (census_by_level or {}).items() if "geometry" in getattr(v, "columns", ())}
+    for frame in frames.values():
+        done: dict = {}
+        for col in [c for c in getattr(frame, "columns", ()) if isinstance(c, str) and c.endswith("_resolution")]:
+            level = _native_level(col.removesuffix("resolution") + "population")
+            found = match(level, polygons) if level else None
+            if found is None:   # a unit without polygons takes the larger one around it
+                found = match(INSIDE.get(level.replace(" ", ""), ""), polygons)
+            if found is not None and "h3_cell" in frame.columns:
+                if level not in done:
+                    done[level] = cell_labels(frame["h3_cell"].astype(str).tolist(), found)
+                frame[col] = done[level]
+            elif not frame[col].dropna().round(6).isin([-1, *NAMES]).all():
+                frame.drop(columns=[col], inplace=True)
+
+
 def filter_map_columns(
     city_dir: Path, h3_by_resolution: dict, census_by_level: Optional[dict], stats_grid: Optional[gpd.GeoDataFrame],
 ) -> Optional[gpd.GeoDataFrame]:
@@ -251,11 +309,18 @@ def filter_map_columns(
     groups = {"h3": h3_by_resolution}
     if census_by_level:
         groups["census"] = census_by_level
+    from transitlos.map.build.native_resolution import level_labels
+
+    finest = max((v for v in h3_by_resolution.values() if hasattr(v, "columns")), key=lambda v: len(v.columns), default=stats_grid)
+    combined = finest is not None and _combined_allowed(finest, level_labels(census_by_level))
     for frames in groups.values():   # grids from older checkpoints
         for k, v in list(frames.items()):
             frames[k] = add_global_names(v)
+            _drop_coarse_combined(frames[k], combined)
     if stats_grid is not None:
         stats_grid = add_global_names(stats_grid)
+        _drop_coarse_combined(stats_grid, combined)
+        relabel_cells({0: stats_grid}, census_by_level)
     _population_follows_census(h3_by_resolution, Path(city_dir).name)
     if census_by_level:
         _population_follows_census(census_by_level, Path(city_dir).name)
@@ -320,8 +385,8 @@ def filter_map_columns(
     return None if stats_grid is None else page_columns(stats_grid)
 
 
-# Selectors list numeric columns in column order; `area_m2` is bookkeeping.
-MAP_FIELD_EXCLUDE = frozenset({"area_m2"})
+# Selectors list numeric columns in column order; `area_m2` is bookkeeping; congregations are not residents, so no share of them.
+MAP_FIELD_EXCLUDE = frozenset({"area_m2", "usrc_congregations_share"})
 
 
 def _map_field_rank(col: str) -> int:
@@ -369,7 +434,7 @@ def _apply_map_field_policy() -> None:
     """
     from transitlos.map import build as _map_build
 
-    _map_build._FIELD_EXCLUDE = set(_map_build._FIELD_EXCLUDE) | set(MAP_FIELD_EXCLUDE)
+    _map_build._FIELD_EXCLUDE.update(MAP_FIELD_EXCLUDE)   # in place: every module of the build holds this set
 
     # Circle size default is hard-coded in `build.py`: wrap the two emitters to prefer `pop_workplaces_density`.
     _original_control_panel_html = _map_build._control_panel_html

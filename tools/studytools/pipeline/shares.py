@@ -302,6 +302,7 @@ def _write_census_metadata_json(
         stats_grid, share_source_map=share_source_map,
         h3_by_resolution=h3_by_resolution, census_by_level=census_by_level, country=country,
         origins=column_origins(country or "", columns, census_population),
+        unit_labels=json.loads(units.read_text()) if (units := Path(city_dir) / "results" / "unit_labels.json").is_file() else None,
     )
     out_path = Path(city_dir) / "results" / "census_metadata.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)

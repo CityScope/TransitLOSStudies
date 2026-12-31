@@ -24,14 +24,14 @@ Method: transitLOS, `docs/guide/fitting.md` (`transitlos.fit`). One relation hol
 
 | | fit | band (90 %) |
 |---|---|---|
-| Waiting at 5 / 15 / 30 / 60 min | .73 / .37 / .24 / .16 | .62-.84 / .26-.49 / .11-.37 / .03-.29 |
-| Walk of 300 / 500 / 1,000 / 2,000 m | .98 / .34 / .06 / .01 | .77-1 / .12-.55 / 0-.24 / 0-.12 |
-| Speed exponent | .31 | .17-.46 |
-| Bus against rail | .70 | .54-.84 |
+| Waiting at 5 / 15 / 30 / 60 min | .71 / .35 / .23 / .15 | .62-.78 / .22-.47 / .11-.34 / .01-.27 |
+| Walk of 300 / 500 / 1,000 / 2,000 m | .99 / .35 / .06 / .01 | .87-1 / .15-.55 / 0-.24 / 0-.17 |
+| Speed exponent | .31 | .13-.49 |
+| Bus against rail | .72 | .56-.85 |
 
-Invented curves on the same services (`results/invented.txt`, 24 sets) are found again a little too low (waiting .03-.05, walk up to .08) and with errors of .07-.13; the bands of waiting and walk include them. The speed exponent is found .19 too high with an error of .29: it is not well known.
+Invented curves on the same services (`results/invented.txt`, 24 sets) are found again a little too low (waiting 0-.04, walk up to .09) and with errors of .04-.12; the bands of waiting and walk include them. The speed exponent is found .22 too high with an error of .34: it is not well known.
 
-The mean service around a place counts too, with weight 1.30, within about 8 km (74 % of the evidence is for 7.4 or 8.3 km). A stop is worth 1 at most (a train at 30 km/h without waiting).
+The mean service around a place counts too, with weight 1.26, within about 8 km (78 % of the evidence is for 7.4 or 8.3 km). A stop is worth 1 at most (a train at 30 km/h without waiting).
 
 R2 of areas left out of the fit:
 
@@ -43,11 +43,11 @@ R2 of areas left out of the fit:
 
 Density without any service reaches .642, with the census .701: the service follows the size of the city, so they already tell most of it. A base share would be likely by the test (95 %, a share term of .31), but Spain is fitted without one: no service, no transit.
 
-Other forms on the same data (`transitlos.fit.variants`), R2 of areas left out with the service alone unless said:
+Other forms on the same data (`transitlos.fit.variants`), R2 of areas left out with the service alone unless said. The limit of a stop is in units before the scaling: .73 there is 1 on the scale of the score. The last two rows were compared before that limit.
 
 | Form | R2 |
 |---|---:|
-| Limit of a stop: none / 1 (used) / .65 / .4 / .25 | .673 / .671 / .687 / .679 / .705 |
+| Limit of a stop: none / 1 / .73 (used) / .65 / .4 / .25 | .673 / .671 / .683 / .687 / .679 / .705 |
 | Service around: none / within 8 km (used) / .5 and 8 km | .622 / .673 / .678 |
 | With density within 1 km (used) / 1 and 7 km / .5 and 3 km | .721 / .698 / .728 |
 

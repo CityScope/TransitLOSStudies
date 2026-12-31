@@ -3,7 +3,7 @@ a cross-city stats panel and downloads.
 
     uv run python code/combined_map.py     # from city_science_network/
 
-Writes `combined_map.html` (and `<city>/combined_map.html`), `world_quantiles*.json`, `scoring_all.json`, `corr_all.json`.
+Writes `combined_map.html` (and `<city>/combined_map.html`), `world_quantiles*.json`, `scoring_all.json`, `corr_all.json`, `pot_all.json`.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from transitlos.map.build import _stats_panel_helper_js
 from transitlos.map.build import _stats_panel_html
 from transitlos.map.build import _stats_panel_js
 from fancymaps.map.maplibre import _custom_select_js
+from fancymaps.panels.shared import SHARED
 
 # (key, display name, city folder); `_available_cities` drops the cities without a built `map.html`.
 COMBINED_NAMES = {"gipuzkoa": "Gipuzkoa/Donostia"}
@@ -261,7 +262,7 @@ _WRAPPER_AREA_SYNC = (Path(__file__).resolve().parent / "wrapper_area_sync.js").
 
 
 def _write_overview_tables() -> None:
-    """Write `scoring_all.json` and `corr_all.json` next to the combined map."""
+    """Write `scoring_all.json`, `corr_all.json` and `pot_all.json` next to the combined map."""
     # ranking/ comes from scoring/build_ranking.py; the scoring table is written here.
     sys.path.insert(0, str(ROOT / "scoring"))
     import map_data as _md
@@ -271,7 +272,7 @@ def _write_overview_tables() -> None:
     import pooled_stats as _ps
 
     _cities = [p.name for p in sorted(ROOT.iterdir()) if (p / "results" / "stats_data.json").is_file()]
-    (ROOT / "corr_all.json").write_text(json.dumps(_ps.build(_cities, {r["city"]: r.get("name", r["city"]) for r in json.loads((ROOT / "scoring_all.json").read_text())["table"]}), separators=(",", ":")), encoding="utf-8")
+    _ps.write(_cities, {r["city"]: r.get("name", r["city"]) for r in json.loads((ROOT / "scoring_all.json").read_text())["table"]})
 
 
 def _stats_block(cities: list[dict]) -> str:
@@ -356,7 +357,7 @@ def build_combined_map(out_path: Path | None = None) -> Path:
     # Not through `.format()`: these blocks contain braces.
     html = html.replace("<!--STATS_PANEL-->", stats_panel_block_html)
     html = html.replace("<!--DOWNLOAD_PANEL-->", download_panel_html)
-    html = html.replace("<!--CUSTOM_SELECT_JS-->", _custom_select_js())
+    html = html.replace("<!--CUSTOM_SELECT_JS-->", _custom_select_js() + "<script>" + (SHARED / "selects.js").read_text(encoding="utf-8") + "</script>\n")
     html = html.replace("fetch(\"\" + placeKey + '/results/stats_data.json')", "Promise.resolve({ok: false})")   # other places' full data is not published
     out_path = out_path or (ROOT / "combined_map.html")
     from transitlos.map.col_info import col_info_script

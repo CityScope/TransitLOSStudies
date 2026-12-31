@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT.parent / "tools"))
 from pycensus.geometry.census_units.worldwide import gadm, natural_earth
 from pycensus.geometry.census_units.worldwide import un_metro_areas as un
 from pygeofeatures.osm import admin_polygon
-from pygeofeatures.urbanization.from_population import urban_area
+from pycensus.land.urbanization.from_population import urban_area
 from studytools.city_core import CORE_CACHE_DIR
 
 CACHE = ROOT.parent / "cache"

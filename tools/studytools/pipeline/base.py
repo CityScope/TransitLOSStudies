@@ -144,7 +144,7 @@ def _is_rate_col(col: str) -> bool:
     known = resample.is_count(col)
     if known is not None:
         return not known
-    return col in _RATE_COLUMNS or any(s in col.lower() for s in _CENSUS_RATE_SUBSTRINGS)
+    return col in _RATE_COLUMNS or col.endswith("_resolution") or any(s in col.lower() for s in _CENSUS_RATE_SUBSTRINGS)
 _BUILDING_STOCK_RE = _re_bs.compile(r"(catastro_(buildings|building_units|dwellings|footprint_m2_total|floor_area_m2_total)$|buildingCount$|"
                                 r"buildingsBuilt|builtFloorArea$|buildingFootprintArea$|floor_area_m2_total$|footprint_m2_total$)")
 

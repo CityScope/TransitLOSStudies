@@ -12,6 +12,7 @@ from pathlib import Path
 from transitlos.web import page_data
 
 HERE = Path(__file__).resolve().parent.parent
+DENSITY = "pop_workplaces_total_per_km2_buffer_1km"
 CITIES = ["andorra", "beerseba", "boston", "concepcion", "gipuzkoa", "guadalajara", "hamburg", "san_francisco", "shanghai", "taipei", "toronto"]
 
 
@@ -28,6 +29,7 @@ def run(city: str, keep: set[str]) -> None:
     los = json.loads((d / "compare" / "los.json").read_text())
     full = d / "results" / "stats_full.json"   # every cell; stats_data.json is a sample
     stats = json.loads((full if full.is_file() else d / "results" / "stats_data.json").read_text())   # may hold NaN
+    keep = keep | {DENSITY}   # the custom pack reads it (custom_pack.from_compare), on the page or not
     for p in page_data.compare_packs(d, stats, los, keep):
         print(city, p.stem, round(p.stat().st_size / 1e6, 1), "MB", flush=True)
 

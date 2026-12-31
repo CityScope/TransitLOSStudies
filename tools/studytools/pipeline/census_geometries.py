@@ -477,9 +477,7 @@ def _census_geometries_with_score(
     states_arg = list(states) if states else None
     for level in census_levels:
         _t0 = _time.time()
-        if country == "CAN" and level in ("dissemination-area", "dissemination-block", "municipality", "province"):
-            # StatCan ArcGIS polygons break the overlay: map layer skipped, values are in the H3 grid.
-            print(f"[pipeline] skipping StatCan census level {level!r} for the map polygons")
+        if country == "CAN" and level == "dissemination-block":   # people and workplaces only: the areas above them carry the census
             continue
         try:
             census_gdf = loader(aoi=aoi, states=states_arg, level=level, cache_dir=str(cache_dir))

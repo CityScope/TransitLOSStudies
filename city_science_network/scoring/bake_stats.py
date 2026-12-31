@@ -48,15 +48,15 @@ def aggregate(cells: list, ids: np.ndarray, pop: np.ndarray, los: dict, columns:
     return out
 
 
-def refit(a: dict) -> None:
-    """Recompute an area's density curves and census correlations from its current scores."""
+def refit(a: dict, labels: dict | None = None) -> None:
+    """Recompute an area's density curves and census correlations from its current scores; ``labels``: resolution label of the columns."""
     import pandas as pd
     from transitlos.map.build import stats_payload
 
     n = len(a["h3_cell"])
     df = pd.DataFrame({k: v for k, v in a.items() if isinstance(v, list) and len(v) == n})
     fields = [k for k in df if k != "h3_cell" and pd.api.types.is_numeric_dtype(df[k])]
-    for key, v in (("equity_curve", stats_payload.equity_curve(df)), ("correlation", stats_payload.correlation_payload(df, fields))):
+    for key, v in (("equity_curve", stats_payload.equity_curve(df)), ("correlation", stats_payload.correlation_payload(df, fields, labels))):
         a.pop(key, None)
         if v is not None:
             a[key] = v
@@ -91,8 +91,11 @@ def _sample_areas(res: Path, data: dict, ids: np.ndarray, pop: np.ndarray, los: 
         ``(sampled rows per area, sampling report per area)``.
     """
     from transitlos.map.build.fields import absolute_fields
+    from transitlos.map.build.native_resolution import column_labels
     from transitlos.web import stats_sample
 
+    rows = res / "census_metadata.json"
+    labels = column_labels(json.loads(rows.read_text(encoding="utf-8"))) if rows.is_file() else None
     areas = [a for a, v in data.items() if isinstance(v, dict) and isinstance(v.get("h3_cell"), list)]
     info = {}
     new = {}
@@ -100,7 +103,7 @@ def _sample_areas(res: Path, data: dict, ids: np.ndarray, pop: np.ndarray, los: 
         a = data[area]
         for col, v in aggregate(a["h3_cell"], ids, pop, los, columns).items():
             a[col] = [float(f"{t:.5g}") for t in v]
-        refit(a)
+        refit(a, labels)
         counts = absolute_fields([k for k, v in a.items() if isinstance(v, list)])
         rows, rep = stats_sample.sample_area(a, counts)
         new[area] = _clean(rows)

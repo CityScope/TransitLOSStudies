@@ -73,7 +73,7 @@ from .worldpop import (
 def _urbanization_smod(cells: Iterable) -> np.ndarray:
     """GHSL degree-of-urbanization code of the 1 km cell under each H3 cell centre."""
     import h3
-    from pygeofeatures import urbanization
+    from pycensus.land import urbanization
 
     ll = np.array([h3.cell_to_latlng(str(c)) for c in cells])
     return urbanization.sample_smod(ll[:, 1], ll[:, 0])

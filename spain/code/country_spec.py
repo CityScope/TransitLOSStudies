@@ -33,6 +33,6 @@ SPAIN = CountrySpec(
     codes={"Cantabria": "CNT", "Castilla y León": "CYL", "Castilla-La Mancha": "CLM", "Comunidad de Madrid": "MAD", "Comunitat Valenciana": "VAL", "Illes Balears": "BAL", "La Rioja": "RIO", "País Vasco": "PVA",
          "Región de Murcia": "MUR"},
     names_file=CACHE / "spain_names" / "municipality_names.parquet", metro_cache=CACHE / "pycensus", official_metro=True,
-    buildings_cache=CACHE, water_files=[CACHE / "derived" / "landuse_spain" / f"{n}_osm_uses.parquet" for n in ("spain", "canary_islands", "ceuta", "melilla")],      # code/landuse.py
+    buildings_cache=CACHE, countries_cache=CACHE, water_files=[CACHE / "derived" / "landuse_spain" / f"{n}_osm_uses.parquet" for n in ("spain", "canary_islands", "ceuta", "melilla")],      # code/landuse.py
     may_compete=functools.partial(routes_with_competitors, HERE / "additional_data" / "province_geometry.geoparquet"),
 )

@@ -201,7 +201,7 @@ def _label_resolution(
     h3_row, p_row = pairs.h3_row, pairs.p_row
     if os.environ.get("STUDY_RESOLUTION", "1") != "0":  # finest level reaching a cell wins
         try:
-            from pygeofeatures import urbanization
+            from pycensus.land import urbanization
 
             lab = urbanization.polygon_resolution(census_gdf, rules=rules)
             rcol = f"{prefix}resolution"

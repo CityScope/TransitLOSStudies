@@ -238,7 +238,7 @@ def write_cell_classes(city: str, web: Path, h3_ids: np.ndarray) -> None:
     """
     import h3
 
-    from pygeofeatures import urbanization
+    from pycensus.land import urbanization
     from transitlos.scenarios import goals
 
     d = pd.read_parquet(HERE / city / "results" / "downloads" / "h3_res9.parquet")

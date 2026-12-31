@@ -208,7 +208,7 @@ def build(city: str, pbf: Path | None = None) -> dict:
         den = np.bincount(cells["unit"][ok], weights=wpop[ok], minlength=len(units))
         tab[name] = np.where(den > 0, num / np.where(den > 0, den, 1.0), np.nan)
     try:   # resolution of each outcome unit: the fits' curves use only high-resolution units
-        from pygeofeatures import urbanization
+        from pycensus.land import urbanization
 
         tab["resolution"] = urbanization.polygon_resolution(units).astype(np.int8)
     except Exception as exc:  # noqa: BLE001 - without the 1 km grid the units are not labelled

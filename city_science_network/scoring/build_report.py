@@ -22,6 +22,7 @@ from studytools.pipeline.areas import _stats_by_area  # noqa: E402
 from studytools.pipeline.map_fields import _apply_map_field_policy, _ensure_worldpop_shares, filter_map_columns  # noqa: E402
 from transitlos.access import city_net as CN  # noqa: E402
 from transitlos.scoring import params as sc  # noqa: E402
+from transitlos.map.build.native_resolution import column_labels
 from transitlos.map.build.area_stats import area_statistics  # noqa: E402
 from transitlos.map.build.fields import _stats_field_candidates  # noqa: E402
 
@@ -137,7 +138,11 @@ def run(city: str, workers: int = 4) -> None:
     grid["level_of_service"] = 0.0
     by_area = {a: attach_landuse(t.assign(_row=t.index), city).set_index("_row") for a, t in _stats_by_area(d, grid, core_mask).items()}
     fields = _stats_field_candidates(next(iter(by_area.values())).drop(columns="unbuildable_share", errors="ignore"))
-    done = area_statistics(by_area, fields, runs, share_model(city), workers)
+    rows = d / "results" / "census_metadata.json"
+    labels = None
+    if rows.is_file():
+        labels = column_labels(json.loads(rows.read_text(encoding="utf-8")))
+    done = area_statistics(by_area, fields, runs, share_model(city), workers, labels)
     comp_h3, comp_los, full, scen_full = _collect(presets, runs, by_area, done, out)
     (HERE / "report" / "parts").mkdir(parents=True, exist_ok=True)
     (HERE / "report" / "parts" / f"{city}_stats.json").write_text(json.dumps(clean(out)))
